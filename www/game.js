@@ -1,5 +1,6 @@
 'use strict';
-/* Rocketery 3D v0.3.2 — buildings in Menu only, GitHub self-update check.
+/* Rocketery 3D v0.3.3 — HQ building after Mining depot.
+   v0.3.2: buildings in Menu only, GitHub self-update check.
    v0.3.1: empty start, idle human, tap-to-direct, Menu (Mission/Buildings).
    24x24 tile map, angled fixed-direction camera, one mining truck loop,
    resource HUD + minimap + build tabs, green/red placement preview.
@@ -8,7 +9,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.3.2';
+var APP_VERSION = '0.3.3';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -28,6 +29,11 @@ var RES_BY_ID = {}; RES.forEach(function(r){ RES_BY_ID[r.id] = r; });
 var BUILDINGS = [
   { id:'depot',    name:'Mining depot',      icon:A.icons.depot, cost:6,  w:2, h:2, color:0xb5651d,
     unlocks:'Trucks, robot miners, more miners' },
+  /* HQ (his word 2026-12-23): buildable only AFTER the Mining depot.
+     Once built it becomes the main resource drop-off (base camp pad
+     serves until then). One HQ per company. */
+  { id:'hq',       name:'HQ building',       icon:A.icons.hq, cost:10, w:2, h:2, color:0x123a52,
+    unlocks:'Company HQ — main resource drop-off', requires:'depot', unique:true },
   { id:'lab',      name:'Science lab',       icon:A.icons.lab, cost:6,  w:2, h:2, color:0x4f83cc,
     unlocks:'Scientist, engine research' },
   { id:'workshop', name:'Engine workshop',   icon:A.icons.workshop, cost:8,  w:2, h:2, color:0xcc7a4f,
@@ -61,7 +67,8 @@ function freshState(){
   RES.forEach(function(r){ s.res[r.id] = 0; });
   /* build from zero (his word 2026-12-23): no starting materials.
      A human gathers by hand first; only then can buildings go up.
-     HQ is just the base camp / truck depot, not a free building. */
+     The base camp pad is the drop-off until the player builds the
+     HQ building (after the Mining depot). */
   return s;
 }
 var state = freshState();
@@ -355,7 +362,8 @@ function directMinerHome(){
   var path = bfsPath(a.tile.x, a.tile.y, hqGoal);
   if (!path) return false;
   a.path = path; a.pathI = 1; a.mode = 'toBase'; a.stopAfterUnload = true;
-  showDestMarker(tileCenter(HQ.x) + TILE / 2, tileCenter(HQ.y) + TILE / 2);
+  var r = dropRect();
+  showDestMarker(tileCenter(r.x) + TILE / 2, tileCenter(r.y) + TILE / 2);
   return true;
 }
 var SPAWN_TILES = [{x:10,y:11},{x:10,y:12},{x:13,y:11},{x:13,y:12},
@@ -570,10 +578,15 @@ function bfsPath(sx, sy, isGoal){
 function adjacentGoal(tx, ty){
   return function(x, y){ return Math.abs(x - tx) + Math.abs(y - ty) === 1 && !occupied[key(x, y)]; };
 }
-function hqGoal(x, y){  // any free tile touching the 2x2 HQ
+function dropRect(){  // built HQ building if any, else the base camp pad
+  var b = state.buildings.filter(function(bb){ return bb.type === 'hq'; })[0];
+  return b ? { x:b.x, y:b.y, w:2, h:2 } : HQ;
+}
+function hqGoal(x, y){  // any free tile touching the drop-off building/pad
   if (occupied[key(x, y)]) return false;
-  for (var j = HQ.y; j < HQ.y + HQ.h; j++)
-    for (var i = HQ.x; i < HQ.x + HQ.w; i++)
+  var r = dropRect();
+  for (var j = r.y; j < r.y + r.h; j++)
+    for (var i = r.x; i < r.x + r.w; i++)
       if (Math.abs(x - i) + Math.abs(y - j) === 1) return true;
   return false;
 }
@@ -593,6 +606,7 @@ function refreshHUD(){
 var OBJECTIVES = [
   { text:'Tap the ground to move your miner; tap an iron deposit to mine by hand (gather 6 iron)', done:function(){ return state.minedIron >= 6; } },
   { text:'Build a Mining depot (6 iron)', done:function(){ return hasBuilding('depot'); } },
+  { text:'Build the HQ building (10 iron)', done:function(){ return hasBuilding('hq'); } },
   { text:'Build a mining truck (Program, 8 iron)', done:function(){ return state.mining.trucks >= 1; } },
   { text:'Build a Science lab (6 iron)', done:function(){ return hasBuilding('lab'); } },
   { text:'Hire a scientist (Program)', done:function(){ return state.staff.scientist >= 1; } },
@@ -633,17 +647,34 @@ function refreshObjectives(){
     }).join('');
 }
 var placing = null;   // { def, x, y, valid, ghost }
+function buildingLocked(def){
+  return !!(def.requires && !hasBuilding(def.requires));
+}
+function buildingDone(def){  // unique building already built
+  return !!(def.unique && hasBuilding(def.id));
+}
 function makeBuildCard(def, inMenu){
+    var locked = buildingLocked(def), done = buildingDone(def);
     var card = document.createElement('button');
     card.className = 'card' + (placing && placing.def.id === def.id ? ' sel' : '') +
-                     (state.res.iron < def.cost ? ' cant' : '');
+                     ((state.res.iron < def.cost || locked || done) ? ' cant' : '');
     card.innerHTML = '<div class="ic">' + def.icon + '</div><div class="nm">' + def.name + '</div>' +
       '<div class="cost">' + A.icons.iron + ' ' + def.cost + ' iron · ' + def.w + '×' + def.h + '</div>' +
       '<div class="un">' + def.unlocks + '</div>' +
-      (state.res.iron < def.cost
+      (done
+        ? '<div class="un" style="color:#59a96a;font-weight:700">☑ Built</div>'
+        : locked
+        ? '<div class="un" style="color:#c94f4f;font-weight:700">🔒 Build ' +
+          BLD_BY_ID[def.requires].name + ' first</div>'
+        : state.res.iron < def.cost
         ? '<div class="un" style="color:#c94f4f;font-weight:700">Gather ' +
           (def.cost - Math.floor(state.res.iron)) + ' more iron first</div>' : '');
     card.addEventListener('click', function(){
+      if (done){ toast('☑ ' + def.name + ' already built'); return; }
+      if (locked){
+        toast('🔒 Build the ' + BLD_BY_ID[def.requires].name + ' first');
+        return;
+      }
       if (inMenu) closeMenu();
       startPlacing(def);
     });
@@ -831,6 +862,10 @@ var placeMsg = document.getElementById('placeMsg');
 var placeOk = document.getElementById('placeOk');
 var previewBox = null;
 function startPlacing(def){
+  if (buildingDone(def)){ toast('☑ ' + def.name + ' already built'); return; }
+  if (buildingLocked(def)){
+    toast('🔒 Build the ' + BLD_BY_ID[def.requires].name + ' first'); return;
+  }
   cancelPlacing();
   if (state.res.iron < def.cost){
     toast('Need ' + def.cost + ' iron — gather more first');
@@ -850,7 +885,8 @@ function movePreview(x, y){
   var def = placing.def;
   placing.x = Math.max(0, Math.min(GRID - def.w, x));
   placing.y = Math.max(0, Math.min(GRID - def.h, y));
-  placing.valid = rectFree(placing.x, placing.y, def.w, def.h) && state.res.iron >= def.cost;
+  placing.valid = rectFree(placing.x, placing.y, def.w, def.h) && state.res.iron >= def.cost &&
+    !buildingLocked(def) && !buildingDone(def);
   var cx = tileCenter(placing.x) + (def.w - 1) * TILE / 2;
   var cz = tileCenter(placing.y) + (def.h - 1) * TILE / 2;
   placing.ghost.position.set(cx, 0, cz);
@@ -933,15 +969,22 @@ function refreshPanel(){
       '<button class="btn ghost" id="closeBtn">Close</button>';
     document.getElementById('sendBtn').addEventListener('click', function(){ sendGatherers(d); });
   } else if (selected.kind === 'hq'){
-    panel.innerHTML = '<h3>⛺ Base camp (empty)</h3><p>Empty plot — miners and trucks unload here. ' +
-      'Nothing is prebuilt: gather iron by hand, then build everything yourself.</p>' +
+    panel.innerHTML = '<h3>⛺ Base camp (empty)</h3><p>' +
+      (hasBuilding('hq')
+        ? 'Empty plot — your gatherers now unload at the HQ building.'
+        : 'Empty plot — miners and trucks unload here until you build the HQ building ' +
+          '(after the Mining depot). Nothing is prebuilt: gather iron by hand, ' +
+          'then build everything yourself.') + '</p>' +
       '<button class="btn" id="homeBtn">Send miner home</button> ' +
       '<button class="btn ghost" id="closeBtn">Close</button>';
     document.getElementById('homeBtn').addEventListener('click', function(){ directMinerHome(); });
   } else {
     var def = BLD_BY_ID[selected.ref.type];
     panel.innerHTML = '<h3>' + def.icon + ' ' + def.name + '</h3>' +
-      '<p>Unlocks: ' + def.unlocks + '.<br>Staffing and production arrive in the next milestone.</p>' +
+      '<p>Unlocks: ' + def.unlocks + '.' +
+      (def.id === 'hq'
+        ? '<br>Your gatherers unload resources here now.'
+        : '<br>Staffing and production arrive in the next milestone.') + '</p>' +
       '<button class="btn ghost" id="closeBtn">Close</button>';
   }
   document.getElementById('closeBtn').addEventListener('click', function(){
@@ -1083,6 +1126,8 @@ window.RocketeryGame = {
   deposits:function(){ return DEPOSITS; },
   directMinerTo:directMinerTo,
   directMinerHome:directMinerHome,
+  dropRect:dropRect,
+  hasBuilding:hasBuilding,
   sendGatherers:sendGatherers,
   pickTile:pickTile,
   tileCenter:tileCenter,

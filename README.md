@@ -3,7 +3,18 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.3.2 — buildings in Menu only, GitHub self-update
+## Status: v0.3.3 — HQ building after Mining depot
+
+v0.3.3 (his word 2026-12-23): buildable **HQ building** (10 iron, 2×2,
+unique) in ☰ Menu > Buildings, locked until the Mining depot is built
+("🔒 Build Mining depot first"); mission order is now gather iron →
+Mining depot → HQ → truck → … Once built, the HQ is the main resource
+drop-off (base camp pad serves until then). Start unchanged: empty pad,
+one idle miner, tap a deposit to gather to base camp. Verified headless:
+`tests/v033-test.js`. APK v0.3.3/vc303, INTERNET only. First release his
+installed v0.3.2 should self-detect via the update check.
+
+## v0.3.2 — buildings in Menu only, GitHub self-update
 
 v0.3.2 (his word 2026-12-23): bottom building row removed (buildings live
 in ☰ Menu > Buildings; Reset save + Program moved to the Menu footer).
@@ -22,7 +33,7 @@ marker), tap a deposit to mine by hand (loop until redirected), tap base
 camp to come home and unload. Save envelope v2 unchanged; a saved mining
 order still resumes on load, fresh saves idle.
 
-Play: open `dist/Rocketery3D-v0.3.2.html` (single file, works offline) or
+Play: open `dist/Rocketery3D-v0.3.3.html` (single file, works offline) or
 serve `www/`. Source: `www/index.html`, `www/assets.js` (~700 lines),
 `www/game.js` (~700 lines), `www/program.js` (~560 lines),
 `www/launch.js` (~560 lines). Tests: `tests/launch-test.js`,
