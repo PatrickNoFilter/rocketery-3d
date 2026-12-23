@@ -23,7 +23,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.5.1';
+var APP_VERSION = '0.5.2';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -581,8 +581,8 @@ state.buildings.forEach(function(b){
    The Mining depot unlocks trucks (fast, carry 5) and robot miners
    (stationary drills at a deposit). BFS pathfinding on the tile grid. */
 var AGENT_KINDS = {
-  miner: { asset:'miner', speed:4.0, carry:3, loadTime:2.2, unloadTime:0.8, scale:0.95 },
-  truck: { asset:'truck', speed:5.2, carry:5, loadTime:2.2, unloadTime:1.0, scale:1 }
+  miner: { asset:'miner', speed:4.2, carry:4, loadTime:2.2, unloadTime:0.8, scale:0.95 },
+  truck: { asset:'truck', speed:5.6, carry:8, loadTime:2.2, unloadTime:1.0, scale:1 }
 };
 var agents = [];
 var currentTarget = null;
@@ -820,7 +820,7 @@ function updateAgent(a, dt, now){
   }
 }
 
-/* robot miners: stationary drills, +1 resource every 3.5 s */
+/* robot miner (one only): stationary drill, +1 resource every 2.5 s */
 var robotsGroup = new THREE.Group(); scene.add(robotsGroup);
 var robotUnits = [];
 function syncRobots(){
@@ -844,7 +844,7 @@ function updateRobots(dt, now){
     if (r.arm) r.arm.position.y = 1.25 + Math.sin(now / 90) * 0.07;
     r.timer -= dt;
     if (r.timer > 0) return;
-    r.timer = 3.5;
+    r.timer = 2.5;
     if (r.dep.amount <= 0) return;
     if (r.dep.amount !== Infinity) r.dep.amount -= 1;
     state.res[r.dep.res] += 1;
@@ -1478,7 +1478,7 @@ function refreshPanel(){
     var assignedHere = agents.filter(function(a){ return a.assignId === d.id; });
     var active = assignedHere.length > 0;
     panel.innerHTML = '<h3>' + r.icon + ' ' + r.name + ' deposit</h3>' +
-      '<p>' + amt + ' · miner carries 3, truck 5 per trip' +
+      '<p>' + amt + ' · human carries 4, truck 8 per trip' +
       (state.mining.robots.indexOf(d.id) >= 0 ? ' · <b>robot miner drilling here</b>' : '') +
       (active ? ' · <b>' + assignedHere.map(unitName).join(', ') +
                 ' gathering here</b>' : '') + '</p>' +

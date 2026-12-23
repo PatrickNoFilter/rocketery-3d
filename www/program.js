@@ -44,14 +44,16 @@ function refreshAll(){
   save(); refreshHUD(); refreshObjectives(); refreshBuildCards(); renderProgram();
 }
 
+/* one of each (his word 2026-12-23): 1 human, 1 truck, 1 robot.
+   Existing saves with more keep them; no new ones can be added. */
 var MINING = {
-  minerCost:{ iron:8 }, minerMax:4,
-  truckCost:{ iron:8 }, truckMax:3,
-  robotCost:{ iron:12, chromium:6, silica:4 }
+  minerCost:{ iron:8 }, minerMax:1,
+  truckCost:{ iron:8 }, truckMax:1,
+  robotCost:{ iron:12, chromium:6, silica:4 }, robotMax:1
 };
 function hireMiner(){
   if (!hasBuilding('depot')) return toast('Build the Mining depot first');
-  if (state.mining.miners >= MINING.minerMax) return toast('Miner team full');
+  if (state.mining.miners >= MINING.minerMax) return toast('Only one human miner');
   if (!canAfford(MINING.minerCost)) return toast('Need ' + costText(MINING.minerCost));
   pay(MINING.minerCost); state.mining.miners++;
   toast(A.icons.miner + ' Miner hired (' + state.mining.miners + '/' + MINING.minerMax + ')');
@@ -59,7 +61,7 @@ function hireMiner(){
 }
 function buildTruck(){
   if (!hasBuilding('depot')) return toast('Build the Mining depot first');
-  if (state.mining.trucks >= MINING.truckMax) return toast('Truck fleet full');
+  if (state.mining.trucks >= MINING.truckMax) return toast('Only one mining truck');
   if (!canAfford(MINING.truckCost)) return toast('Need ' + costText(MINING.truckCost));
   pay(MINING.truckCost); state.mining.trucks++;
   toast(A.icons.truck + ' Mining truck built (' + state.mining.trucks + '/' + MINING.truckMax + ')');
@@ -71,7 +73,13 @@ function deployRobot(){
   if (state.staff.engineer < 1) return toast('Hire an engineer to deploy robots');
   if (!dep) return toast('Tap a deposit first — robot deploys there');
   if (state.mining.robots.indexOf(dep.id) >= 0)
-    return toast('A robot already drills that deposit');
+    return toast('The robot already drills that deposit');
+  if (state.mining.robots.length >= MINING.robotMax){
+    /* only one robot: redeploying moves it to the new deposit, free */
+    state.mining.robots = [dep.id];
+    toast(A.icons.robot + ' Robot miner moved to ' + RES_BY_ID[dep.res].name);
+    window.MiningSync(); refreshAll(); return;
+  }
   if (!canAfford(MINING.robotCost)) return toast('Need ' + costText(MINING.robotCost));
   pay(MINING.robotCost); state.mining.robots.push(dep.id);
   toast(A.icons.robot + ' Robot miner deployed on ' + RES_BY_ID[dep.res].name);
@@ -426,29 +434,32 @@ function renderProgram(){
 
   var dep = window.currentDeposit();
   html += '<h3>' + A.icons.depot + ' Mining</h3>';
-  html += row('<b>' + A.icons.miner + ' Miners (by hand): ' + state.mining.miners +
-      '/' + MINING.minerMax + '</b><div class="sub">Carry 3 per trip. First gatherer is free.</div>' +
+  html += row('<b>' + A.icons.miner + ' Human miner (by hand): ' + state.mining.miners +
+      '/' + MINING.minerMax + '</b><div class="sub">Carry 4 per trip. One human only; he is free.</div>' +
     '<div class="sub">' + (!hasBuilding('depot') ? 'Build the Mining depot first'
-      : state.mining.miners >= MINING.minerMax ? 'Team full' : costText(MINING.minerCost)) + '</div>',
+      : state.mining.miners >= MINING.minerMax ? 'One human only' : costText(MINING.minerCost)) + '</div>',
     actionBtn('hire-miner', 'Hire miner',
       hasBuilding('depot') && state.mining.miners < MINING.minerMax && canAfford(MINING.minerCost)));
-  html += row('<b>' + A.icons.truck + ' Mining trucks: ' + state.mining.trucks +
-      '/' + MINING.truckMax + '</b><div class="sub">Fast, carry 5 per trip.</div>' +
+  html += row('<b>' + A.icons.truck + ' Mining truck: ' + state.mining.trucks +
+      '/' + MINING.truckMax + '</b><div class="sub">Fast, carry 8 per trip. One truck only.</div>' +
     '<div class="sub">' + (!hasBuilding('depot') ? 'Build the Mining depot first'
-      : state.mining.trucks >= MINING.truckMax ? 'Fleet full' : costText(MINING.truckCost)) + '</div>',
+      : state.mining.trucks >= MINING.truckMax ? 'One truck only' : costText(MINING.truckCost)) + '</div>',
     actionBtn('build-truck', 'Build truck',
       hasBuilding('depot') && state.mining.trucks < MINING.truckMax && canAfford(MINING.truckCost)));
-  html += row('<b>' + A.icons.robot + ' Robot miners: ' + state.mining.robots.length +
-      '</b><div class="sub">Stationary drill: +1 resource every 3.5 s, no trips. ' +
+  html += row('<b>' + A.icons.robot + ' Robot miner: ' + state.mining.robots.length + '/1' +
+      '</b><div class="sub">Stationary drill: +1 resource every 2.5 s, no trips. One robot only — redeploy moves it. ' +
       'Deploys on the deposit your gatherers target' +
       (dep ? ' (now: <b>' + RES_BY_ID[dep.res].name + '</b>)' : '') + '.</div>' +
     '<div class="sub">' + (!hasBuilding('depot') ? 'Build the Mining depot first'
       : state.staff.engineer < 1 ? 'Needs an engineer'
       : dep && state.mining.robots.indexOf(dep.id) >= 0 ? 'Robot already on that deposit — tap another'
+      : state.mining.robots.length >= MINING.robotMax ? 'Move the robot to the targeted deposit (free)'
       : costText(MINING.robotCost)) + '</div>',
-    actionBtn('deploy-robot', 'Deploy robot',
+    actionBtn('deploy-robot',
+      state.mining.robots.length >= MINING.robotMax ? 'Move robot here' : 'Deploy robot',
       hasBuilding('depot') && state.staff.engineer >= 1 && dep &&
-      state.mining.robots.indexOf(dep.id) < 0 && canAfford(MINING.robotCost)));
+      state.mining.robots.indexOf(dep.id) < 0 &&
+      (state.mining.robots.length >= MINING.robotMax || canAfford(MINING.robotCost))));
 
   html += '<h3>' + A.icons.crew + ' Team</h3>';
   Object.keys(HIRE).forEach(function(role){
@@ -574,7 +585,7 @@ function renderProgram(){
       mn.landings + ')' : '') +
     '<div class="sub">🧊 Ice <b>' + mn.res.ice + '</b> · ⬜ Titanium <b>' +
     mn.res.titanium + '</b> · 🌑 Regolith <b>' + mn.res.regolith + '</b>' +
-    (mn.landed ? ' — tap a Moon deposit to send the rover (4/trip).' : '') +
+    (mn.landed ? ' — tap a Moon deposit to send the robot rover (4/trip). No human needed on the Moon: the rover and ice drill are robots.' : '') +
     '</div>',
     mn.landed ? actionBtn('moon-view', '🌕 View Moon', true) : '');
   if (mn.landed && window.Moon){

@@ -3,7 +3,16 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.5.1 — performance pass
+## Status: v0.5.2 — one human, one truck, one robot
+
+v0.5.2 (his word 2026-12-23): mining units capped at one each —
+1 human miner, 1 truck, 1 robot miner. Existing saves with more
+keep them; no new ones can be added. The single robot redeploys
+free to another deposit. Buffs to compensate: human carry 3->4,
+truck carry 5->8, robot drill 3.5 s -> 2.5 s per unit. Moon mining
+is robot-only (rover + ice drill); no human operator needed there.
+
+## v0.5.1 — performance pass
 
 v0.5.1 (his report 2026-12-23: BGM lagging/unpleasant, game too
 heavy on the A33): measured 338 draw calls on a rich save, MSAA on,

@@ -153,7 +153,7 @@ moonGroup.add(rover.mesh);
 function roverGo(dep){
   rover.target = dep; rover.mode = 'toDeposit';
   state.moon.roverTarget = dep.id; save();
-  toast('🌕 Rover → ' + RES_M[dep.res]);
+  toast('🌕 Robot rover → ' + RES_M[dep.res] + ' (no human operator)');
 }
 function updateRover(dt, now){
   if (!state.moon.landed) { rover.mesh.visible = false; return; }
