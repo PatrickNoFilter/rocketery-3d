@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Rocketery 3D — v0.4.1</title>
+<title>Rocketery 3D — v0.4.2</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#87b7d9;
@@ -13,19 +13,37 @@
   canvas{display:block}
   .bar{position:fixed;left:0;right:0;display:flex;gap:6px;align-items:center;
     padding:6px 8px;pointer-events:none;z-index:5}
-  #topbar{top:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-  #topbar::-webkit-scrollbar{display:none}
+  /* stock-exchange ticker strip (v0.4.2): dark tape, all amounts readable,
+     auto-scrolls only when it cannot fit; pause on touch/hover */
+  #topbar{top:0;height:36px;padding:0;background:rgba(8,26,40,.94);
+    box-shadow:0 1px 6px rgba(0,0,0,.4);gap:0;pointer-events:auto}
+  #title{flex:0 0 auto;color:#fff;font-weight:800;font-size:13px;
+    padding:0 10px;white-space:nowrap;border-right:1px solid rgba(255,255,255,.18)}
+  #tickerView{flex:1;min-width:0;overflow:hidden;height:100%;
+    display:flex;align-items:center}
+  #tickerTrack{display:flex;align-items:center;white-space:nowrap;will-change:transform}
+  #tickerTrack.scrolling{animation:tickerScroll 28s linear infinite}
+  #topbar.paused #tickerTrack{animation-play-state:paused}
+  @keyframes tickerScroll{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  .tick{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;margin:0 2px;
+    border-radius:6px;color:#d7e6f0;font-size:12.5px;font-weight:600;white-space:nowrap}
+  .tick .sym{color:#8fb4c9;font-size:10.5px;font-weight:800;letter-spacing:.06em}
+  .tick b{color:#fff;font-variant-numeric:tabular-nums}
+  .tick svg{width:15px;height:15px}
+  .tick .chg{font-size:10.5px;font-weight:800;min-width:0}
+  .tick.up{background:rgba(46,160,67,.35)} .tick.up .chg{color:#4ade80}
+  .tick.down{background:rgba(201,79,79,.35)} .tick.down .chg{color:#f87171}
+  #fpsChip{flex:0 0 auto;color:#8fb4c9;font-size:10px;padding:0 8px;white-space:nowrap}
   .chip{background:rgba(255,255,255,.92);border-radius:999px;padding:4px 10px;
     font-size:13px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap}
   .chip b{font-variant-numeric:tabular-nums}
-  #title{background:#123a52;color:#fff}
   #minimapWrap{position:fixed;top:94px;right:8px;z-index:5;background:rgba(255,255,255,.9);
     border-radius:10px;padding:4px;box-shadow:0 1px 5px rgba(0,0,0,.3)}
   #minimap{display:block;border-radius:6px}
   #menuBtn{position:fixed;top:44px;left:8px;z-index:7;background:#123a52;color:#fff;
     border:0;border-radius:999px;padding:10px 18px;font-size:15px;font-weight:800;
     box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;touch-action:manipulation}
-  #currentMission{position:fixed;top:90px;left:8px;z-index:5;background:rgba(255,255,255,.92);
+  #currentMission{cursor:pointer;position:fixed;top:90px;left:8px;z-index:5;background:rgba(255,255,255,.92);
     border-radius:10px;padding:6px 10px;font-size:12px;font-weight:600;max-width:240px;
     box-shadow:0 1px 5px rgba(0,0,0,.3)}
   #menu{position:fixed;top:44px;left:8px;z-index:8;width:min(600px,96vw);
@@ -154,9 +172,9 @@
   #hint{position:fixed;right:8px;bottom:64px;z-index:5;color:#fff;font-size:11.5px;
     text-shadow:0 1px 3px rgba(0,0,0,.7);text-align:right;pointer-events:none}
   @media (max-width:640px){
-    #topbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
-    #topbar::-webkit-scrollbar{display:none}
     .chip{font-size:12px;padding:4px 8px}
+    #title{font-size:12px;padding:0 7px} .tick{font-size:11.5px;padding:3px 6px}
+    #fpsChip{display:none}
     #menuBtn{top:42px} #currentMission{top:88px;max-width:180px;font-size:11px}
     #minimapWrap{top:92px}
     #programBtn{position:fixed;right:8px;top:44px;z-index:6;background:#c94f4f;

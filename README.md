@@ -3,7 +3,20 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.4.1 — base camp stockpile
+## Status: v0.4.2 — stock-exchange ticker HUD
+
+v0.4.2 (his word 2026-12-23: "Natural gas number can be seen, can u
+make it like on stock exchange view. Also seems the number stuck at
+12"): top resource chips overflowed his phone — nat. gas, methane and
+LOX amounts were off-screen, and the fuel objective hid its 10/10
+target (one batch = +3 methane, so 4 batches), making mission 12/22
+look stuck. Now a dark stock-exchange ticker strip: title left, all
+six resources + methane + LOX on a tape that auto-scrolls only when it
+cannot fit (pause on touch/hover), ▲/▼ change flashes on
+delivery/spending. Mission pill shows live amounts + where to tap for
+the fuel objective and opens Program on tap.
+
+## v0.4.1 — base camp stockpile
 
 v0.4.1 (his word 2026-12-23: "Make the base camp into stockpile, the
 stock can seen increasing"): the base camp pad is now a visible

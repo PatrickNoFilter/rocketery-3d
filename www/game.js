@@ -1,5 +1,9 @@
 'use strict';
-/* Rocketery 3D v0.4.1 — base camp is a visible stockpile: one pile per
+/* Rocketery 3D v0.4.2 — stock-exchange ticker HUD (all amounts readable,
+   auto-scrolls when narrow, ▲/▼ change flashes); mission pill shows live
+   amounts + where to tap (fuel objective looked stuck: gas/methane/LOX
+   chips overflowed off-screen and the 10/10 target was hidden).
+   v0.4.1 — base camp is a visible stockpile: one pile per
    resource on the pad, log-scaled stages, grows (with a pulse) as
    deliveries land; tap it for stock amounts. First in-app bundle
    update for the v0.4.0 shell.
@@ -19,7 +23,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.4.1';
+var APP_VERSION = '0.4.2';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -800,15 +804,74 @@ function hqGoal(x, y){  // any free tile touching the drop-off building/pad
 
 /* ---------- HUD, objectives, build cards, minimap ---------- */
 var topbar = document.getElementById('topbar');
-function refreshHUD(){
-  var html = '<span class="chip" id="title">Rocketery 3D v' + APP_VERSION + '</span>';
-  RES.forEach(function(r){
-    html += '<span class="chip">' + r.icon + ' ' + r.name + ' <b>' + state.res[r.id] + '</b></span>';
+/* Stock-exchange ticker: persistent DOM (built once) so the tape animation
+   never resets; amounts update in place with ▲/▼ change flashes. Two copies
+   of the tape for a seamless loop, scrolling only when it cannot fit. */
+var TICKER = RES.map(function(r){
+  return { id:r.id, sym:r.name.toUpperCase(), icon:r.icon,
+           get:function(){ return Math.floor(state.res[r.id]); } };
+}).concat([
+  { id:'methane', sym:'METHANE', icon:A.icons.methane,
+    get:function(){ return Math.floor(state.fuel.methane); } },
+  { id:'lox', sym:'LOX', icon:A.icons.lox,
+    get:function(){ return Math.floor(state.fuel.lox); } }
+]);
+var tickerEls = {}, tickerPrev = {}, tickerBuilt = false;
+function buildTicker(){
+  var tape = TICKER.map(function(t){
+    return '<span class="tick" data-tick="' + t.id + '">' + t.icon +
+      '<span class="sym">' + t.sym + '</span><b>0</b>' +
+      '<span class="chg"></span></span>';
+  }).join('');
+  topbar.innerHTML = '<span id="title">🚀 Rocketery 3D v' + APP_VERSION + '</span>' +
+    '<div id="tickerView"><div id="tickerTrack">' + tape + tape + '</div></div>' +
+    '<span id="fpsChip">– fps</span>';
+  TICKER.forEach(function(t){
+    tickerEls[t.id] = Array.prototype.slice.call(
+      topbar.querySelectorAll('[data-tick="' + t.id + '"]'));
+    tickerPrev[t.id] = null;
   });
-  html += '<span class="chip">' + A.icons.methane + ' Methane <b>' + Math.floor(state.fuel.methane) + '</b></span>';
-  html += '<span class="chip">' + A.icons.lox + ' LOX <b>' + Math.floor(state.fuel.lox) + '</b></span>';
-  html += '<span class="chip" id="fpsChip">– fps</span>';
-  topbar.innerHTML = html;
+  ['pointerdown','pointerenter'].forEach(function(ev){
+    topbar.addEventListener(ev, function(){ topbar.classList.add('paused'); });
+  });
+  ['pointerup','pointerleave','pointercancel'].forEach(function(ev){
+    topbar.addEventListener(ev, function(){ topbar.classList.remove('paused'); });
+  });
+  tickerBuilt = true;
+  fitTicker();
+}
+function fitTicker(){
+  var view = document.getElementById('tickerView');
+  var track = document.getElementById('tickerTrack');
+  if (!view || !track) return;
+  var half = track.scrollWidth / 2;
+  track.classList.toggle('scrolling', half > view.clientWidth + 4);
+}
+window.addEventListener('resize', fitTicker);
+function refreshHUD(){
+  if (!tickerBuilt) buildTicker();
+  TICKER.forEach(function(t){
+    var v = t.get(), prev = tickerPrev[t.id];
+    tickerEls[t.id].forEach(function(el){
+      el.querySelector('b').textContent = v;
+      if (prev !== null && v !== prev){
+        var d = v - prev;
+        el.classList.remove('up','down');
+        void el.offsetWidth;   // restart flash
+        el.classList.add(d > 0 ? 'up' : 'down');
+        el.querySelector('.chg').textContent =
+          (d > 0 ? '▲+' : '▼') + d;
+        clearTimeout(el._chgTimer);
+        el._chgTimer = setTimeout(function(){
+          el.classList.remove('up','down');
+          el.querySelector('.chg').textContent = '';
+        }, 4000);
+      }
+    });
+    tickerPrev[t.id] = v;
+  });
+  fitTicker();
+  refreshObjectives();  // pill live amounts follow the same totals
   refreshStockpile();   // piles follow the same totals the HUD shows
 }
 var OBJECTIVES = [
@@ -824,7 +887,13 @@ var OBJECTIVES = [
   { text:'Build an engine (iron + nickel + chromium)', done:function(){ return state.engines.built >= 1; } },
   { text:'Test-fire an engine', done:function(){ return state.engines.tested >= 1; } },
   { text:'Build a Fuel plant (6 iron)', done:function(){ return hasBuilding('fuel'); } },
-  { text:'Produce methane + LOX (needs natural gas)', done:function(){ return state.fuel.methane >= 10 && state.fuel.lox >= 10; } },
+  { text:'Produce methane + LOX (needs natural gas)',
+    live:function(){ return 'Produce methane + LOX — methane ' +
+      Math.floor(state.fuel.methane) + '/10 · LOX ' + Math.floor(state.fuel.lox) +
+      '/10 · nat. gas ' + Math.floor(state.res.gas) +
+      ' (batch: 2 gas → 3 methane + 10 LOX). Tap a Nat. gas vent to gather, ' +
+      'then 🚀 Program > Fuel plant > Start'; },
+    done:function(){ return state.fuel.methane >= 10 && state.fuel.lox >= 10; } },
   { text:'Deploy a robot miner (Program)', done:function(){ return state.mining.robots.length >= 1; } },
   { text:'Name your company and rocket (Program)', done:function(){ return !!state.company && !!state.rocketName; } },
   { text:'Build the Assembly building (12 iron)', done:function(){ return hasBuilding('assembly'); } },
@@ -841,7 +910,8 @@ function refreshObjectives(){
   var current = OBJECTIVES.filter(function(o){ return !o.done(); })[0];
   var pill = document.getElementById('currentMission');
   if (pill) pill.innerHTML = current
-    ? '🎯 ' + current.text + ' <span style="color:#37617c">(' + doneCount + '/' + OBJECTIVES.length + ')</span>'
+    ? '🎯 ' + (current.live ? current.live() : current.text) +
+      ' <span style="color:#37617c">(' + doneCount + '/' + OBJECTIVES.length + ')</span>'
     : '🏆 All missions complete!';
   var list = document.getElementById('missionList');
   if (!list) return;
@@ -850,7 +920,7 @@ function refreshObjectives(){
     OBJECTIVES.length + ' complete</div>' + OBJECTIVES.map(function(o){
       if (o.done()) return '<div class="done" style="padding:2px 8px">☑ ' + o.text + '</div>';
       if (!seenCurrent){ seenCurrent = true;
-        return '<div class="current">▶ ' + o.text + '</div>'; }
+        return '<div class="current">▶ ' + (o.live ? o.live() : o.text) + '</div>'; }
       return '<div class="todo">☐ ' + o.text + '</div>';
     }).join('');
 }
@@ -1516,6 +1586,9 @@ function loop(now){
 
 /* ---------- init ---------- */
 refreshHUD(); refreshObjectives(); refreshBuildCards(); drawMinimap();
+document.getElementById('currentMission').addEventListener('click', function(){
+  document.getElementById('programBtn').click();
+});
 save(); // persist migrated envelope
 if (state.minedIron === 0 && state.buildings.length === 0)
   setTimeout(function(){
