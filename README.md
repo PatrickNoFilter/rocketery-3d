@@ -3,7 +3,23 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.3.4 — Menu tabs in a column, Program at top
+## Status: v0.3.5 — pick one unit, assign its mine
+
+v0.3.5 (his word 2026-12-23): tap a miner or truck in the world (or its
+button in the unit bar, bottom-left) to pick it — green ring + chip show
+the unit and its assignment. With a unit picked, tapping a deposit
+assigns THAT unit to gather that mine, so different units work different
+mines at the same time; assignments persist in the save and resume on
+load. Tap ground with a unit picked: it moves there and idles
+(assignment cleared); tap base camp: it goes home. Nobody picked: old
+behaviour (deposit tap sends all gatherers, ground tap moves lead
+miner). New hires/trucks start idle until assigned. Reset save (☰ Menu
+footer) verified back to the true start: empty pad, 0 resources, one
+idle miner. Verified headless: `tests/v035-test.js` (miner→iron +
+truck→copper concurrently, persistence, reset). APK v0.3.5/vc305,
+INTERNET only.
+
+## v0.3.4 — Menu tabs in a column, Program at top
 
 v0.3.4 (his word 2026-12-23): ☰ Menu sub-tabs (🎯 Mission / 🏗️ Buildings /
 🔄 Update) now run down a vertical column on the left of the panel, with
@@ -45,7 +61,7 @@ marker), tap a deposit to mine by hand (loop until redirected), tap base
 camp to come home and unload. Save envelope v2 unchanged; a saved mining
 order still resumes on load, fresh saves idle.
 
-Play: open `dist/Rocketery3D-v0.3.4.html` (single file, works offline) or
+Play: open `dist/Rocketery3D-v0.3.5.html` (single file, works offline) or
 serve `www/`. Source: `www/index.html`, `www/assets.js` (~700 lines),
 `www/game.js` (~700 lines), `www/program.js` (~560 lines),
 `www/launch.js` (~560 lines). Tests: `tests/launch-test.js`,

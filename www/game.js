@@ -1,5 +1,6 @@
 'use strict';
-/* Rocketery 3D v0.3.4 — Menu tabs in a left column, Program at top.
+/* Rocketery 3D v0.3.5 — pick one miner/truck, assign it to a mine.
+   v0.3.4: Menu tabs in a left column, Program at top.
    v0.3.3: HQ building after Mining depot.
    v0.3.2: buildings in Menu only, GitHub self-update check.
    v0.3.1: empty start, idle human, tap-to-direct, Menu (Mission/Buildings).
@@ -10,7 +11,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.3.4';
+var APP_VERSION = '0.3.5';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -61,7 +62,8 @@ function freshState(){
     research:{ engineMk1:false, engineMk2:false, active:null },
     engines:{ built:0, tested:0, building:null, testing:null },
     fuel:{ methane:0, lox:0, producing:false, batchEndsAt:0 },
-    mining:{ miners:1, trucks:0, robots:[] },
+    mining:{ miners:1, trucks:0, robots:[],
+               assignments:{ miner:[null], truck:[] } },
     rocket:{ status:'none', endsAt:0, totalMs:0 },
     missions:{ launches:0, orbits:0, boosterLandings:0 },
     company:'', rocketName:'' };
@@ -111,6 +113,12 @@ try {
       if (state[k][f] === undefined) state[k][f] = d[k][f];
     });
   });
+  if (!state.mining.assignments){
+    /* legacy save: everyone worked the one saved target — keep that */
+    state.mining.assignments = {
+      miner:Array(state.mining.miners).fill(state.truckTarget || null),
+      truck:Array(state.mining.trucks).fill(state.truckTarget || null) };
+  }
   if (state.company === undefined) state.company = '';
   if (state.rocketName === undefined) state.rocketName = '';
 })();
@@ -335,10 +343,22 @@ function showDestMarker(wx, wz){
 function leadMiner(){
   return agents.filter(function(a){ return a.kind === 'miner'; })[0] || null;
 }
-/* Tap ground: send the lead human walking to that exact point, then idle
-   there until directed again. Redirects him mid-task; cargo is kept. */
-function directMinerTo(wx, wz){
-  var a = leadMiner();
+function unitName(a){
+  return (a.kind === 'miner' ? 'Miner ' : 'Truck ') + (a.index + 1);
+}
+function depositById(id){
+  return DEPOSITS.filter(function(d){ return d.id === id; })[0] || null;
+}
+function setAssignment(a, depId){
+  a.assignId = depId;
+  if (!state.mining.assignments) state.mining.assignments = { miner:[], truck:[] };
+  state.mining.assignments[a.kind][a.index] = depId;
+  save();
+}
+/* Tap ground with a unit picked: send THAT unit to the exact point, then
+   idle there. Clears its mine assignment; cargo is kept and unloaded
+   only when next assigned/home. No unit picked: lead miner (old way). */
+function directUnitTo(a, wx, wz){
   if (!a) return false;
   var tx = clamp(worldToTile(wx), 0, GRID - 1);
   var ty = clamp(worldToTile(wz), 0, GRID - 1);
@@ -350,23 +370,28 @@ function directMinerTo(wx, wz){
   path = path.slice();
   path.push({ x:tx, y:ty, wx:clamp(wx, -WORLD / 2 + 0.5, WORLD / 2 - 0.5),
               wz:clamp(wz, -WORLD / 2 + 0.5, WORLD / 2 - 0.5) });
+  setAssignment(a, null);
   a.path = path; a.pathI = 1; a.mode = 'toPoint'; a.stopAfterUnload = false;
   a.group.position.y = 0;
   if (a.pick) a.pick.rotation.x = 0;
   showDestMarker(path[path.length - 1].wx, path[path.length - 1].wz);
+  refreshUnitChip();
   return true;
 }
-/* Tap base camp: walk home, unload any cargo, then idle. */
-function directMinerHome(){
-  var a = leadMiner();
+function directMinerTo(wx, wz){ return directUnitTo(leadMiner(), wx, wz); }
+/* Tap base camp: picked unit (or lead miner) walks home, unloads, idles. */
+function directUnitHome(a){
   if (!a) return false;
+  setAssignment(a, null);
   var path = bfsPath(a.tile.x, a.tile.y, hqGoal);
   if (!path) return false;
   a.path = path; a.pathI = 1; a.mode = 'toBase'; a.stopAfterUnload = true;
   var r = dropRect();
   showDestMarker(tileCenter(r.x) + TILE / 2, tileCenter(r.y) + TILE / 2);
+  refreshUnitChip();
   return true;
 }
+function directMinerHome(){ return directUnitHome(leadMiner()); }
 var SPAWN_TILES = [{x:10,y:11},{x:10,y:12},{x:13,y:11},{x:13,y:12},
                    {x:11,y:10},{x:12,y:10},{x:11,y:13},{x:12,y:13}];
 
@@ -376,8 +401,13 @@ function spawnAgent(kind){
   var a = {
     kind:kind, cfg:cfg, tile:{ x:tile.x, y:tile.y }, path:[], pathI:0,
     mode:'idle', timer:0, cargo:0, cargoRes:null, target:null,
-    heading:0, phase:Math.random() * 6
+    heading:0, phase:Math.random() * 6,
+    index:agents.filter(function(x){ return x.kind === kind; }).length,
+    assignId:null
   };
+  var savedAssign = state.mining.assignments &&
+    state.mining.assignments[kind][a.index];
+  if (savedAssign) a.assignId = savedAssign;
   a.group = A.make(cfg.asset);
   a.group.scale.setScalar(cfg.scale);
   a.loadMesh = a.group.getObjectByName('load');
@@ -391,7 +421,9 @@ function spawnAgent(kind){
   a.group.position.set(tileCenter(tile.x), 0, tileCenter(tile.y));
   scene.add(a.group);
   agents.push(a);
-  if (currentTarget) routeAgent(a, currentTarget);
+  var dep = a.assignId && depositById(a.assignId);
+  if (dep && dep.amount > 0) routeAgent(a, dep);  // resume its own mine
+  else if (a.assignId) a.assignId = null;
   return a;
 }
 function syncAgents(){
@@ -401,6 +433,7 @@ function syncAgents(){
     while (have.length < want[kind]){ have.push(spawnAgent(kind)); }
     while (have.length > want[kind]){
       var extra = have.pop();
+      if (selectedUnit === extra) selectUnit(null);
       scene.remove(extra.group);
       agents.splice(agents.indexOf(extra), 1);
     }
@@ -412,21 +445,31 @@ function routeAgent(a, deposit){
   a.target = deposit; a.path = path; a.pathI = 1; a.mode = 'toDeposit';
   return true;
 }
+function assignUnit(a, deposit, quiet){
+  if (!a || !deposit || deposit.amount <= 0){
+    if (!quiet) toast('That deposit is depleted');
+    return false;
+  }
+  setAssignment(a, deposit.id);
+  a.stopAfterUnload = false;
+  if (a.mode === 'toBase' || a.mode === 'unloading') a.target = deposit;
+  else if (a.cargo > 0){
+    var p = bfsPath(a.tile.x, a.tile.y, hqGoal);
+    if (p){ a.path = p; a.pathI = 1; a.mode = 'toBase'; a.target = deposit; }
+    else routeAgent(a, deposit);
+  }
+  else routeAgent(a, deposit);   // idle/loading/toPoint/toDeposit: go now
+  destMarker.visible = false;
+  if (!quiet) toast(A.icons[a.kind] + ' ' + unitName(a) + ' → ' +
+                    RES_BY_ID[deposit.res].name + ' mine');
+  refreshUnitChip(); refreshPanel();
+  return true;
+}
 function sendGatherers(deposit, quiet){
   if (!deposit || deposit.amount <= 0){ toast('That deposit is depleted'); return; }
   currentTarget = deposit;
   state.truckTarget = deposit.id; save();
-  agents.forEach(function(a){
-    a.stopAfterUnload = false;
-    if (a.mode === 'toBase' || a.mode === 'unloading') a.target = deposit;
-    else if (a.cargo > 0){
-      var p = bfsPath(a.tile.x, a.tile.y, hqGoal);
-      if (p){ a.path = p; a.pathI = 1; a.mode = 'toBase'; a.target = deposit; }
-      else routeAgent(a, deposit);
-    }
-    else routeAgent(a, deposit);
-  });
-  destMarker.visible = false;
+  agents.forEach(function(a){ assignUnit(a, deposit, true); });
   if (!quiet) toast(A.icons.miner + ' Gatherers → ' + RES_BY_ID[deposit.res].name);
   refreshPanel();
 }
@@ -435,7 +478,7 @@ function agentArrived(a){
   else if (a.mode === 'toBase'){ a.mode = 'unloading'; a.timer = a.cfg.unloadTime; }
   else if (a.mode === 'toPoint'){
     a.mode = 'idle';                       // wait there for the next order
-    if (a === leadMiner()) destMarker.visible = false;
+    if (a === leadMiner() || a === selectedUnit) destMarker.visible = false;
   }
 }
 function updateAgent(a, dt, now){
@@ -470,11 +513,13 @@ function updateAgent(a, dt, now){
         save(); refreshHUD(); refreshBuildCards(); refreshObjectives();
       }
       if (a.stopAfterUnload){ a.stopAfterUnload = false; a.mode = 'idle';
-        if (a === leadMiner()) destMarker.visible = false; }
+        if (a === leadMiner() || a === selectedUnit) destMarker.visible = false; }
       else {
-        var next = currentTarget || a.target;
-        if (next && next.amount > 0) routeAgent(a, next);  // mining loop until redirected
-        else { a.mode = 'idle'; toast('Deposit depleted — tap another one'); }
+        var next = a.assignId && depositById(a.assignId);
+        if (next && next.amount > 0) routeAgent(a, next);  // its own mine, loop
+        else { a.mode = 'idle';
+          if (a.assignId){ setAssignment(a, null);
+            toast(unitName(a) + ': deposit depleted — tap another mine'); } }
       }
     }
     return;
@@ -961,11 +1006,13 @@ function refreshPanel(){
   if (selected.kind === 'deposit'){
     var d = selected.ref, r = RES_BY_ID[d.res];
     var amt = d.amount === Infinity ? 'bottomless (anti-softlock)' : Math.floor(d.amount) + ' left';
-    var active = currentTarget === d;
+    var assignedHere = agents.filter(function(a){ return a.assignId === d.id; });
+    var active = assignedHere.length > 0;
     panel.innerHTML = '<h3>' + r.icon + ' ' + r.name + ' deposit</h3>' +
       '<p>' + amt + ' · miner carries 3, truck 5 per trip' +
       (state.mining.robots.indexOf(d.id) >= 0 ? ' · <b>robot miner drilling here</b>' : '') +
-      (active ? ' · <b>gatherers working this deposit</b>' : '') + '</p>' +
+      (active ? ' · <b>' + assignedHere.map(unitName).join(', ') +
+                ' gathering here</b>' : '') + '</p>' +
       '<button class="btn" id="sendBtn"' + (d.amount <= 0 ? ' disabled' : '') + '>Send gatherers</button> ' +
       '<button class="btn ghost" id="closeBtn">Close</button>';
     document.getElementById('sendBtn').addEventListener('click', function(){ sendGatherers(d); });
@@ -991,6 +1038,81 @@ function refreshPanel(){
   document.getElementById('closeBtn').addEventListener('click', function(){
     selected = null; ring.visible = false; refreshPanel();
   });
+}
+
+/* ---------- unit selection: pick one miner/truck, assign its mine ------
+   Tap a unit (or its button in the unit bar) to pick it; then tap a
+   deposit to assign THAT unit to gather that mine. Different units can
+   work different mines at the same time. Tap ground: picked unit moves
+   there and idles (assignment cleared). No unit picked: old behaviour —
+   tap deposit sends all gatherers, tap ground moves the lead miner. */
+var selectedUnit = null;
+var unitRing = new THREE.Mesh(new THREE.RingGeometry(0.72, 0.95, 32),
+  new THREE.MeshBasicMaterial({ color:0x00c853, side:THREE.DoubleSide, depthWrite:false }));
+unitRing.rotation.x = -Math.PI / 2; unitRing.position.y = 0.08;
+unitRing.visible = false;
+scene.add(unitRing);
+function unitStatus(a){
+  var dep = a.assignId && depositById(a.assignId);
+  if (dep) return 'gathering ' + RES_BY_ID[dep.res].name;
+  if (a.mode === 'toPoint') return 'moving';
+  if (a.mode === 'toBase' || a.mode === 'unloading') return 'hauling home';
+  return 'idle';
+}
+function refreshUnitChip(){
+  var chip = document.getElementById('unitChip');
+  if (!chip) return;
+  if (!selectedUnit){ chip.style.display = 'none'; return; }
+  chip.style.display = 'block';
+  chip.innerHTML = '<b>' + A.icons[selectedUnit.kind] + ' ' +
+    unitName(selectedUnit) + '</b> — ' + unitStatus(selectedUnit) +
+    ' · tap a mine to assign · tap ground to move ' +
+    '<button class="btn ghost" id="unitDeselect">✕</button>';
+  document.getElementById('unitDeselect').addEventListener('click', function(){
+    selectUnit(null);
+  });
+}
+var unitBarSig = '';
+function refreshUnitBar(){
+  var bar = document.getElementById('unitBar');
+  if (!bar) return;
+  var sig = agents.map(function(a){
+    return a.kind + a.index + (a === selectedUnit ? '*' : ''); }).join(',');
+  if (sig === unitBarSig) return;
+  unitBarSig = sig;
+  bar.innerHTML = '';
+  agents.forEach(function(a){
+    var b = document.createElement('button');
+    b.className = 'unitBtn' + (a === selectedUnit ? ' sel' : '');
+    b.innerHTML = A.icons[a.kind] + ' ' + (a.index + 1);
+    b.title = 'Pick ' + unitName(a);
+    b.addEventListener('click', function(){
+      selectUnit(a === selectedUnit ? null : a);
+    });
+    bar.appendChild(b);
+  });
+}
+function selectUnit(a){
+  selectedUnit = a;
+  unitRing.visible = !!a;
+  if (a){
+    unitRing.position.x = a.group.position.x;
+    unitRing.position.z = a.group.position.z;
+    toast(A.icons[a.kind] + ' ' + unitName(a) + ' picked — tap a mine to assign it');
+  }
+  refreshUnitBar(); refreshUnitChip();
+}
+function pickUnitAt(clientX, clientY){
+  var best = null, bestD = 46;   // generous touch radius, px
+  agents.forEach(function(a){
+    var v = new THREE.Vector3(a.group.position.x, 0.8, a.group.position.z)
+      .project(camera);
+    var sx = (v.x + 1) / 2 * window.innerWidth;
+    var sy = (1 - v.y) / 2 * window.innerHeight;
+    var d = Math.hypot(sx - clientX, sy - clientY);
+    if (d < bestD){ bestD = d; best = a; }
+  });
+  return best;
 }
 
 /* ---------- pointer input: drag pan, pinch zoom, tap select -----------
@@ -1055,13 +1177,23 @@ function endPointer(ev){
       if (placing) movePreview(t.x - Math.floor(placing.def.w / 2),
                                t.y - Math.floor(placing.def.h / 2));
       else {
-        selectTile(t.x, t.y);
-        if (selected && selected.kind === 'deposit')
-          sendGatherers(selected.ref);          // tap deposit = go mine it
-        else if (selected && selected.kind === 'hq')
-          directMinerHome();                    // tap base camp = come home
-        else if (!selected)
-          directMinerTo(t.wx, t.wz);            // tap ground = walk to that point
+        var dep = DEPOSITS.filter(function(d){
+          return d.x === t.x && d.y === t.y; })[0];
+        var unit = pickUnitAt(ev.clientX, ev.clientY);
+        if (unit && unit !== selectedUnit && !dep){
+          selectUnit(unit);                     // tap a unit = pick it
+          selected = null; ring.visible = false; refreshPanel();
+        } else if (dep){
+          selectTile(t.x, t.y);
+          if (selectedUnit) assignUnit(selectedUnit, dep);  // its own mine
+          else sendGatherers(dep);              // nobody picked: everyone
+        } else {
+          selectTile(t.x, t.y);
+          if (selected && selected.kind === 'hq')
+            directUnitHome(selectedUnit || leadMiner());
+          else if (!selected)
+            directUnitTo(selectedUnit || leadMiner(), t.wx, t.wz);
+        }
       }
     }
   }
@@ -1101,7 +1233,12 @@ function loop(now){
       renderer.info.render.calls + ' draws';
     fpsFrames = 0; fpsTime = 0;
   }
-  if (mapTime >= 0.25){ drawMinimap(); mapTime = 0; }
+  if (selectedUnit){
+    unitRing.position.x = selectedUnit.group.position.x;
+    unitRing.position.z = selectedUnit.group.position.z;
+    var us = 1 + Math.sin(now / 240) * 0.1; unitRing.scale.set(us, us, 1);
+  }
+  if (mapTime >= 0.25){ drawMinimap(); refreshUnitBar(); mapTime = 0; }
 }
 
 /* ---------- init ---------- */
@@ -1111,19 +1248,27 @@ if (state.minedIron === 0 && state.buildings.length === 0)
   setTimeout(function(){
     toast('⛺ Empty base camp — your miner is idle. Tap the ground to move him, tap an iron deposit to mine by hand');
   }, 600);
-syncAgents(); syncRobots();
+syncAgents(); syncRobots(); refreshUnitBar(); refreshUnitChip();
 /* Fresh start: the human stands idle until directed (his word 2026-12-23).
-   Only a saved mining order from an earlier session resumes on load. */
-var startDep = DEPOSITS.filter(function(d){ return d.id === state.truckTarget; })[0];
-if (startDep) sendGatherers(startDep, true);
+   Saved per-unit mine assignments resume on load (spawnAgent routes). */
 
 /* small test/inspection surface (also useful for future sync tooling) */
 window.RocketeryGame = {
   state:function(){ return state; },
   agents:function(){ return agents.map(function(a){
-    return { kind:a.kind, mode:a.mode, tile:{ x:a.tile.x, y:a.tile.y },
+    return { kind:a.kind, index:a.index, mode:a.mode, assignId:a.assignId,
+             tile:{ x:a.tile.x, y:a.tile.y },
              x:a.group.position.x, z:a.group.position.z, cargo:a.cargo,
              cargoRes:a.cargoRes }; }); },
+  assignUnit:function(kind, index, depId){
+    var a = agents.filter(function(x){
+      return x.kind === kind && x.index === index; })[0];
+    return assignUnit(a, depositById(depId), true); },
+  selectUnit:function(kind, index){
+    selectUnit(agents.filter(function(x){
+      return x.kind === kind && x.index === index; })[0] || null); },
+  selectedUnit:function(){ return selectedUnit
+    ? { kind:selectedUnit.kind, index:selectedUnit.index } : null; },
   deposits:function(){ return DEPOSITS; },
   directMinerTo:directMinerTo,
   directMinerHome:directMinerHome,
