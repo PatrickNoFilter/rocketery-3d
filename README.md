@@ -3,7 +3,21 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.3.5 — pick one unit, assign its mine
+## Status: v0.3.6 — Program Close at top
+
+v0.3.6 (his word 2026-12-23, from his v0.3.5 phone screenshot): the
+Program panel's Close button moved from bottom-right to a sticky header
+row at the panel top (title left, ✕ Close right, always visible while
+scrolling; bottom Close removed). Menu panel already had Close at top.
+Also fixed the unit bar (4 miners + 3 trucks) overlapping the
+current-mission pill: the bar's height is capped below the pill and
+wraps into columns. No gameplay/save changes. Verified headless:
+`tests/v036-test.js` (seeded 4 miners + 3 trucks, no overlap, Close
+pinned at top, closes panel). APK v0.3.6/vc306, INTERNET only.
+Releases go to GitHub only — he asked not to be sent the APK anymore;
+his app self-updates.
+
+## v0.3.5 — pick one unit, assign its mine
 
 v0.3.5 (his word 2026-12-23): tap a miner or truck in the world (or its
 button in the unit bar, bottom-left) to pick it — green ring + chip show

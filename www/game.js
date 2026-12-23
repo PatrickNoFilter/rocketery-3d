@@ -1,5 +1,5 @@
 'use strict';
-/* Rocketery 3D v0.3.5 — pick one miner/truck, assign it to a mine.
+/* Rocketery 3D v0.3.6 — Program Close at top, unit bar clear of mission pill.
    v0.3.4: Menu tabs in a left column, Program at top.
    v0.3.3: HQ building after Mining depot.
    v0.3.2: buildings in Menu only, GitHub self-update check.
@@ -11,7 +11,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.3.5';
+var APP_VERSION = '0.3.6';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)

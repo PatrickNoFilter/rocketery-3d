@@ -369,8 +369,9 @@ function renderProgram(){
   var scroll = programEl.scrollTop;
   var capM = FUEL_CAP.methane * Math.max(1, fuelPlants());
   var capL = FUEL_CAP.lox * Math.max(1, fuelPlants());
-  var html = '<h2>' + A.icons.pad + ' ' +
+  var html = '<div class="programHead"><h2>' + A.icons.pad + ' ' +
     (state.company ? escapeHtml(state.company) : 'Rocket Program') + '</h2>' +
+    '<button class="btn ghost" data-action="close-program">✕ Close</button></div>' +
     '<div class="sub">Team · research · engines · fuel' +
     (state.rocketName ? ' · rocket: <b>' + escapeHtml(state.rocketName) + '</b>' : '') +
     '</div>';
@@ -495,7 +496,6 @@ function renderProgram(){
       : rk.status === 'ready'
       ? actionBtn('launch-rocket', '🚀 LAUNCH', true)
       : actionBtn('launch-wait', rk.status + '…', false));
-  html += row('', actionBtn('close-program', 'Close', true));
   programEl.innerHTML = html;
   programEl.scrollTop = scroll;
   programEl.querySelectorAll('[data-action]').forEach(function(btn){
