@@ -3,7 +3,21 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.4.3 — naming keyboard stays open
+## Status: v0.4.4 — placement clears trees/rocks
+
+v0.4.4 (his word 2026-12-23: "Make the building placement can destroy
+the rock or tree so it can be placed anywhere except the existing
+buildings"): trees/rocks/bushes no longer block building placement —
+placing on them clears them (fall/shrink + dust puff), the footprint
+tiles become building-blocked for pathing and cleared tiles elsewhere
+are walkable. Only existing buildings, deposits, the stockpile pad
+and out-of-bounds still block (red preview). Preview hint shows
+"clears 🌲🪨 ×N". Cleared decor persists in the save
+(`state.cleared` tile keys; older saves migrate to none cleared);
+Reset save restores all decor. Units standing on a new footprint are
+nudged to the nearest free tile and re-routed.
+
+## v0.4.3 — naming keyboard stays open
 
 v0.4.3 (his word 2026-12-23: "I cant name the company and rocket, the
 keyboard keeps auto hide"): root cause — `renderProgram()` replaced the

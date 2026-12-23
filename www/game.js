@@ -23,7 +23,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.4.3';
+var APP_VERSION = '0.4.4';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -112,7 +112,7 @@ function freshState(){
                assignments:{ miner:[null], truck:[] } },
     rocket:{ status:'none', endsAt:0, totalMs:0 },
     missions:{ launches:0, orbits:0, boosterLandings:0 },
-    company:'', rocketName:'' };
+    company:'', rocketName:'', cleared:[] };
   RES.forEach(function(r){ s.res[r.id] = 0; });
   /* build from zero (his word 2026-12-23): no starting materials.
      A human gathers by hand first; only then can buildings go up.
@@ -165,6 +165,7 @@ try {
       miner:Array(state.mining.miners).fill(state.truckTarget || null),
       truck:Array(state.mining.trucks).fill(state.truckTarget || null) };
   }
+  if (!Array.isArray(state.cleared)) state.cleared = []; // v0.4.4: cleared trees/rocks
   if (state.company === undefined) state.company = '';
   if (state.rocketName === undefined) state.rocketName = '';
 })();
@@ -202,6 +203,23 @@ function rectFree(x, y, w, h){
   for (var j = y; j < y + h; j++) for (var i = x; i < x + w; i++)
     if (occupied[key(i, j)]) return false;
   return true;
+}
+/* v0.4.4 (his word: placement "can destroy the rock or tree so it can
+   be placed anywhere except the existing buildings"): trees/rocks/
+   bushes no longer block placement — building on them clears them.
+   Only buildings, deposits, the stockpile pad and out-of-bounds block. */
+function rectPlaceable(x, y, w, h){
+  if (!inGrid(x, y) || !inGrid(x + w - 1, y + h - 1)) return false;
+  for (var j = y; j < y + h; j++) for (var i = x; i < x + w; i++){
+    var occ = occupied[key(i, j)];
+    if (occ && occ !== 'scenery') return false;
+  }
+  return true;
+}
+function sceneryInRect(x, y, w, h){
+  return scenerySpots.filter(function(t){
+    return !t.cleared && t.x >= x && t.x < x + w && t.y >= y && t.y < y + h;
+  });
 }
 
 /* ---------- deposits: two nodes per resource, iron close to base ------- */
@@ -274,7 +292,67 @@ apron.position.set(tileCenter(HQ.x) + TILE / 2, 0.06, tileCenter(HQ.y) + TILE / 
 scene.add(apron);
 
 /* scenery: instanced parts (pine / leaf tree / rock / bush silhouettes
-   from assets.js) = 7 draw calls for all 150 scenery tiles */
+   from assets.js) = 7 draw calls for all 150 scenery tiles.
+   v0.4.4: every spot is tracked (scenerySpots) with its instance parts,
+   so building placement can clear trees/rocks on its footprint —
+   instances shrink/tilt away with a dust puff, the tile becomes
+   walkable, and the cleared key persists in state.cleared. */
+var scenerySpots = [];
+var clearingAnims = [];   // { spot, t } shrink+tilt in progress
+var dustPuffs = [];       // { mesh, t } cheap clearing dust
+var _scM4 = null, _scQ = null, _scE = null, _scV = null, _scS = null;
+function applySpotInstance(spot, factor, tilt){
+  if (!_scM4){ _scM4 = new THREE.Matrix4(); _scQ = new THREE.Quaternion();
+    _scE = new THREE.Euler(); _scV = new THREE.Vector3(); _scS = new THREE.Vector3(); }
+  var f = Math.max(0.0001, factor);
+  spot.parts.forEach(function(part){
+    var p = part.place(spot);
+    _scE.set(tilt || 0, spot.r, 0); _scQ.setFromEuler(_scE);
+    _scV.set(tileCenter(spot.x) + (p.dx || 0) * spot.s * f, p.y * spot.s * f,
+             tileCenter(spot.y) + (p.dz || 0) * spot.s * f);
+    _scS.set(spot.s * f, spot.s * (p.sy || 1) * f, spot.s * f);
+    _scM4.compose(_scV, _scQ, _scS);
+    part.im.setMatrixAt(part.index, _scM4);
+    part.im.instanceMatrix.needsUpdate = true;
+  });
+}
+function clearSceneryInRect(x, y, w, h){
+  var clearedNow = sceneryInRect(x, y, w, h);
+  clearedNow.forEach(function(spot){
+    spot.cleared = true;
+    if (occupied[key(spot.x, spot.y)] === 'scenery') delete occupied[key(spot.x, spot.y)];
+    if (state.cleared.indexOf(key(spot.x, spot.y)) < 0)
+      state.cleared.push(key(spot.x, spot.y));
+    clearingAnims.push({ spot:spot, t:0 });
+    var dust = new THREE.Mesh(new THREE.SphereGeometry(0.9, 8, 6),
+      new THREE.MeshBasicMaterial({ color:0xd8c49a, transparent:true,
+        opacity:0.55, depthWrite:false }));
+    dust.position.set(tileCenter(spot.x), 0.5, tileCenter(spot.y));
+    dust.scale.set(0.4, 0.25, 0.4);
+    scene.add(dust); dustPuffs.push({ mesh:dust, t:0 });
+  });
+  return clearedNow.length;
+}
+function updateClearing(dt){
+  for (var i = clearingAnims.length - 1; i >= 0; i--){
+    var a = clearingAnims[i];
+    a.t += dt / 0.55;
+    if (a.t >= 1){ applySpotInstance(a.spot, 0, 0); clearingAnims.splice(i, 1); }
+    else applySpotInstance(a.spot, 1 - a.t,
+      a.spot.kind === 'rock' ? 0 : a.t * 1.1);   // trees fall, rocks sink
+  }
+  for (var j = dustPuffs.length - 1; j >= 0; j--){
+    var d = dustPuffs[j];
+    d.t += dt / 0.6;
+    if (d.t >= 1){ scene.remove(d.mesh); dustPuffs.splice(j, 1); }
+    else {
+      var sc = 0.4 + d.t * 1.6;
+      d.mesh.scale.set(sc, sc * 0.55, sc);
+      d.mesh.material.opacity = 0.55 * (1 - d.t);
+      d.mesh.position.y = 0.5 + d.t * 0.7;
+    }
+  }
+}
 (function scatter(){
   var spots = [];
   var tries = 0;
@@ -285,21 +363,27 @@ scene.add(apron);
     // keep every deposit reachable: no scenery on its four neighbour tiles
     if (DEPOSITS.some(function(d){ return Math.abs(d.x - x) + Math.abs(d.y - y) <= 1; })) continue;
     occupied[key(x, y)] = 'scenery';
-    spots.push({ x:x, y:y, s:0.75 + rng() * 0.6, r:rng() * Math.PI * 2 });
+    spots.push({ x:x, y:y, s:0.75 + rng() * 0.6, r:rng() * Math.PI * 2,
+                 kind:'', cleared:false, parts:[] });
   }
   var pines = spots.slice(0, 70), leafs = spots.slice(70, 105),
       rocks = spots.slice(105, 135), bushes = spots.slice(135);
+  pines.forEach(function(t){ t.kind = 'pine'; });
+  leafs.forEach(function(t){ t.kind = 'leaf'; });
+  rocks.forEach(function(t){ t.kind = 'rock'; });
+  bushes.forEach(function(t){ t.kind = 'bush'; });
+  scenerySpots = spots;
+  /* cleared decor stays cleared across reloads (state.cleared keys);
+     its tile is walkable/buildable again */
+  spots.forEach(function(t){
+    if (state.cleared.indexOf(key(t.x, t.y)) >= 0){
+      t.cleared = true;
+      if (occupied[key(t.x, t.y)] === 'scenery') delete occupied[key(t.x, t.y)];
+    }
+  });
   function instanced(geo, color, list, place){
     var im = new THREE.InstancedMesh(geo, A.material(color), list.length);
-    var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(),
-        v = new THREE.Vector3(), sc = new THREE.Vector3();
-    list.forEach(function(t, i){
-      e.set(0, t.r, 0); q.setFromEuler(e);
-      var p = place(t);
-      v.set(tileCenter(t.x) + (p.dx || 0) * t.s, p.y * t.s, tileCenter(t.y) + (p.dz || 0) * t.s);
-      sc.set(t.s, t.s * (p.sy || 1), t.s);
-      m4.compose(v, q, sc); im.setMatrixAt(i, m4);
-    });
+    list.forEach(function(t, i){ t.parts.push({ im:im, index:i, place:place }); });
     scene.add(im);
   }
   var P = A.palette;
@@ -317,6 +401,7 @@ scene.add(apron);
     function(){ return { y:0.45 }; });
   instanced(new THREE.SphereGeometry(0.38, 9, 7), P.pine, bushes,
     function(){ return { y:0.35, dx:0.45, dz:0.2 }; });
+  spots.forEach(function(t){ applySpotInstance(t, t.cleared ? 0 : 1, 0); });
 })();
 
 /* deposit visuals from the asset library + label */
@@ -1269,7 +1354,8 @@ function movePreview(x, y){
   var def = placing.def;
   placing.x = Math.max(0, Math.min(GRID - def.w, x));
   placing.y = Math.max(0, Math.min(GRID - def.h, y));
-  placing.valid = rectFree(placing.x, placing.y, def.w, def.h) && state.res.iron >= def.cost &&
+  placing.clears = sceneryInRect(placing.x, placing.y, def.w, def.h).length;
+  placing.valid = rectPlaceable(placing.x, placing.y, def.w, def.h) && state.res.iron >= def.cost &&
     !buildingLocked(def) && !buildingDone(def);
   var cx = tileCenter(placing.x) + (def.w - 1) * TILE / 2;
   var cz = tileCenter(placing.y) + (def.h - 1) * TILE / 2;
@@ -1278,7 +1364,9 @@ function movePreview(x, y){
   previewBox.material.color.setHex(placing.valid ? 0x2ecc71 : 0xe74c3c);
   placeMsg.innerHTML = def.icon + ' ' + def.name + ' — ' +
     (state.res.iron < def.cost ? 'need ' + def.cost + ' iron'
-     : placing.valid ? 'tap Place to build' : 'blocked tile');
+     : placing.valid ? 'tap Place to build' +
+         (placing.clears ? ' · clears 🌲🪨 ×' + placing.clears : '')
+       : 'blocked — building, deposit or stockpile there');
   placeOk.disabled = !placing.valid;
 }
 function cancelPlacing(){
@@ -1292,20 +1380,47 @@ placeOk.addEventListener('click', function(){
   var def = placing.def;
   state.res.iron -= def.cost;
   var b = { type:def.id, x:placing.x, y:placing.y };
+  var clearedCount = clearSceneryInRect(b.x, b.y, def.w, def.h);
   state.buildings.push(b);
   markRect(b.x, b.y, def.w, def.h, 'building');
   placeBuildingMesh(b);
   cancelPlacing(); save();
   agents.forEach(function(a){
+    /* unit standing on the footprint: step out to the nearest free tile */
+    if (a.tile.x >= b.x && a.tile.x < b.x + def.w &&
+        a.tile.y >= b.y && a.tile.y < b.y + def.h){
+      var spot = null;
+      for (var rad = 1; rad <= GRID && !spot; rad++)
+        for (var dy = -rad; dy <= rad && !spot; dy++)
+          for (var dx = -rad; dx <= rad && !spot; dx++){
+            var nx = a.tile.x + dx, ny = a.tile.y + dy;
+            if (inGrid(nx, ny) && !occupied[key(nx, ny)]) spot = { x:nx, y:ny };
+          }
+      if (spot){
+        a.tile = spot; a.path = []; a.pathI = 0;
+        a.group.position.x = tileCenter(spot.x);
+        a.group.position.z = tileCenter(spot.y);
+        if (a.mode === 'toPoint') a.mode = 'idle';
+      }
+    }
     if (a.mode === 'toDeposit' && a.target) routeAgent(a, a.target);
-    if (a.mode === 'toBase'){
+    else if (a.mode === 'toBase'){
       var p = bfsPath(a.tile.x, a.tile.y, hqGoal);
       if (p){ a.path = p; a.pathI = 1; }
+    } else if (a.mode === 'toPoint' && a.path &&
+        a.path.some(function(wp){ return wp.x >= b.x && wp.x < b.x + def.w &&
+                                         wp.y >= b.y && wp.y < b.y + def.h; })){
+      var dest = a.path[a.path.length - 1];
+      if (!directUnitTo(a, dest.wx !== undefined ? dest.wx : tileCenter(dest.x),
+                             dest.wz !== undefined ? dest.wz : tileCenter(dest.y)))
+        a.mode = 'idle';
     }
   });
   refreshHUD(); refreshBuildCards(); refreshObjectives();
   if (window.ProgramSync) window.ProgramSync();
-  toast(def.icon + ' ' + def.name + ' built — unlocks: ' + def.unlocks);
+  toast(def.icon + ' ' + def.name + ' built' +
+    (clearedCount ? ' (cleared 🌲🪨 ×' + clearedCount + ')' : '') +
+    ' — unlocks: ' + def.unlocks);
   if (OBJECTIVES.every(function(o){ return o.done(); }))
     toast('🏆 Base complete! Next milestone: stacking & launch');
 });
@@ -1560,6 +1675,7 @@ function loop(now){
   agents.forEach(function(a){ updateAgent(a, dt, now); });
   updateRobots(dt, now);
   updateStockpile(dt);
+  updateClearing(dt);
   if (window.ProgramTick) window.ProgramTick(now, dt);
   if (window.LaunchTick) window.LaunchTick(now, dt);
   if (ring.visible){ var s = 1 + Math.sin(now / 280) * 0.08; ring.scale.set(s, s, 1); }
@@ -1624,6 +1740,13 @@ window.RocketeryGame = {
              scale:+p.scale.toFixed(3), target:+p.target.toFixed(3),
              pulse:+p.pulse.toFixed(3), visible:p.heap.visible }; }); },
   refreshStockpile:refreshStockpile,
+  scenery:function(){ return scenerySpots.map(function(t){
+    return { x:t.x, y:t.y, kind:t.kind, cleared:t.cleared }; }); },
+  rectPlaceable:rectPlaceable,
+  placing:function(){ return placing ? { x:placing.x, y:placing.y,
+    valid:placing.valid, clears:placing.clears || 0, def:placing.def.id } : null; },
+  startPlacing:function(id){ startPlacing(BLD_BY_ID[id]); },
+  movePreview:movePreview,
   refreshHUD:refreshHUD,
   hasBuilding:hasBuilding,
   sendGatherers:sendGatherers,
