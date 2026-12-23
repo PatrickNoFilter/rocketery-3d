@@ -81,18 +81,41 @@ function canAfford(cost){
 function pay(cost){
   Object.keys(cost).forEach(function(id){ state.res[id] -= cost[id]; });
 }
+var MISSION_EXTRA = { orbit:{}, tanker:{ iron:5 },
+                      moon:{ iron:15, silica:6 } };
+function missionCost(){
+  var c = Object.assign({}, STACK_COST);
+  var extra = MISSION_EXTRA[state.rocket.mission || 'orbit'] || {};
+  Object.keys(extra).forEach(function(k){ c[k] = (c[k] || 0) + extra[k]; });
+  return c;
+}
+function setMission(m){
+  if (state.rocket.status !== 'none') return toast('Mission is locked once stacked');
+  state.rocket.mission = m; save();
+  if (window.ProgramRefresh) window.ProgramRefresh();
+}
 function stackRocket(){
   if (state.rocket.status !== 'none') return toast('A rocket already exists');
+  var mission = state.rocket.mission || 'orbit';
+  if (mission === 'tanker' && state.missions.orbits < 1)
+    return toast('Reach orbit once before tanker flights');
+  if (mission === 'moon' && state.moon.orbitalFuel < 2)
+    return toast('Moon ship needs a full orbital depot: 2 tanker flights first (' +
+      state.moon.orbitalFuel + '/2)');
+  if (mission === 'moon' && !state.research.engineMk2)
+    return toast('Moon ship needs Engine Mk2 research');
   if (!hasBuilding('assembly')) return toast('Build the Assembly building first');
   if (state.staff.engineer < 1) return toast('Hire an engineer to stack the rocket');
   if (state.engines.tested < STACK_ENGINES)
     return toast('Need ' + STACK_ENGINES + ' tested engines (have ' + state.engines.tested + ')');
-  if (!canAfford(STACK_COST)) return toast('Need structure: 20 iron, 8 nickel, 4 chromium');
-  pay(STACK_COST);
+  var cost = missionCost();
+  if (!canAfford(cost)) return toast('Need structure: ' +
+    Object.keys(cost).map(function(k){ return cost[k] + ' ' + k; }).join(', '));
+  pay(cost);
   state.engines.built -= STACK_ENGINES;
   state.engines.tested -= STACK_ENGINES;
   var ms = Math.max(15000, STACK_SECONDS * 1000 / state.staff.engineer);
-  state.rocket = { status:'stacking', endsAt:Date.now() + ms, totalMs:ms };
+  state.rocket = { status:'stacking', endsAt:Date.now() + ms, totalMs:ms, mission:mission };
   toast('🏗️ Stacking ' + (state.rocketName || 'the rocket') + ' in the assembly building…');
   syncRocketVisual(); refreshAll();
 }
@@ -154,7 +177,7 @@ function fuelRocket(){
   state.fuel.methane -= FUEL_LOAD.methane;
   state.fuel.lox -= FUEL_LOAD.lox;
   state.rocket = { status:'fueling', endsAt:Date.now() + FUEL_SECONDS * 1000,
-                   totalMs:FUEL_SECONDS * 1000 };
+                   totalMs:FUEL_SECONDS * 1000, mission:state.rocket.mission || 'orbit' };
   toast('⛽ Loading methane + LOX…');
   syncRocketVisual(); refreshAll();
 }
@@ -258,6 +281,7 @@ function launchRocket(){
     phase:'countdown', count:3.2, t:0, warp:2,
     x:0, y:0, vx:0, vy:0, pitch:0, throttle:1, fuel:85,
     padX:pad ? pad.x : 0, padZ:pad ? pad.z : 0,
+    mission:state.rocket.mission || 'orbit',
     maxAlt:0, sepResult:null, boosterResult:null, hudAt:0
   };
   rocketGroup.visible = true;
@@ -328,22 +352,41 @@ function finishLanding(result){
 function showReport(){
   var sep = flight.sepResult, orbit = !!(sep && sep.orbit);
   var landed = flight.boosterResult === 'landed';
+  var mission = flight.mission || 'orbit';
+  var moonReady = false;
   if (orbit){
     state.missions.orbits++;
     state.res.iron += 25;
+    if (mission === 'tanker'){
+      state.moon.tankerFlights++;
+      state.moon.orbitalFuel = Math.min(2, state.moon.orbitalFuel + 1);
+    }
+    if (mission === 'moon'){
+      state.moon.orbitalFuel = Math.max(0, state.moon.orbitalFuel - 2);
+      moonReady = true;
+    }
   }
   if (landed){
     state.missions.boosterLandings++;
     state.engines.built += 1;
     state.engines.tested += 1;
   }
-  state.rocket = { status:'none', endsAt:0, totalMs:0 };
+  state.rocket = { status:'none', endsAt:0, totalMs:0, mission:'orbit' };
   var name = (state.company || 'Rocketery') + ' · ' + (state.rocketName || 'Rocket-1');
   reportEl.innerHTML = '<h2>' + (orbit ? '🛰️ Orbit achieved!' : '💥 Mission report') + '</h2>' +
     '<div><b>' + name + '</b></div>' +
     '<div>Max altitude: <b>' + (flight.maxAlt / 1000).toFixed(1) + ' km</b></div>' +
     (sep ? '<div>Ship final: ' + (sep.alt / 1000).toFixed(0) + ' km · horizontal ' +
       (sep.vx / 1000).toFixed(2) + ' km/s</div>' : '') +
+    (orbit && mission === 'tanker'
+      ? '<div>⛽ Tanker docked — orbital depot ' + state.moon.orbitalFuel +
+        '/2' + (state.moon.orbitalFuel >= 2
+          ? '. Depot full: the Moon ship can fly!' : '. One more tanker flight.') + '</div>'
+      : '') +
+    (moonReady
+      ? '<div>🌕 Refuelled in orbit and on translunar coast. ' +
+        'Next: land the ship on the Moon (gravity 1.62 m/s² — floaty!).</div>'
+      : '') +
     '<div>' + (orbit
       ? '✅ Ship in orbit (target 50 km / 6.2 km/s). Sponsor bonus: +25 iron.'
       : '❌ Ship did not reach orbit. Tip: tilt gradually right after liftoff — ' +
@@ -356,9 +399,21 @@ function showReport(){
     '<div class="sub" style="color:#4a6a7a">Launches ' + state.missions.launches +
       ' · Orbits ' + state.missions.orbits +
       ' · Booster landings ' + state.missions.boosterLandings + '</div>' +
-    '<p><button class="btn" id="reportClose">Back to base</button></p>';
+    '<p>' + (moonReady
+      ? '<button class="btn" id="moonLandBtn">🌕 Begin Moon landing</button> '
+      : '') +
+    '<button class="btn" id="reportClose">Back to base</button></p>';
   reportEl.style.display = 'block';
   document.getElementById('reportClose').addEventListener('click', endFlight);
+  var mlb = document.getElementById('moonLandBtn');
+  if (mlb) mlb.addEventListener('click', function(){
+    reportEl.style.display = 'none';
+    flight = null; held = {};
+    clouds.forEach(function(c){ c.visible = false; });
+    smokePool.forEach(function(s){ s.visible = false; });
+    landingRing.visible = false;
+    if (window.Moon) window.Moon.startLanding();
+  });
   hudEl.style.display = 'none';
   controlsEl.style.display = 'none';
   refreshAll();
@@ -385,13 +440,13 @@ function flightTick(now, dt){
   if (state.rocket.status === 'stacking'){
     syncRocketVisual();
     if (Date.now() >= state.rocket.endsAt){
-      state.rocket = { status:'stacked', endsAt:0, totalMs:0 };
+      state.rocket = { status:'stacked', endsAt:0, totalMs:0, mission:state.rocket.mission || 'orbit' };
       toast('🚀 Rocket stacked — roll it out to the pad');
       syncRocketVisual(); refreshAll();
     }
   }
   if (state.rocket.status === 'fueling' && Date.now() >= state.rocket.endsAt){
-    state.rocket = { status:'ready', endsAt:0, totalMs:0 };
+    state.rocket = { status:'ready', endsAt:0, totalMs:0, mission:state.rocket.mission || 'orbit' };
     toast('✅ Rocket fueled and ready — LAUNCH when ready (Program panel)');
     syncRocketVisual(); refreshAll();
   }
@@ -538,6 +593,7 @@ window.LaunchTick = flightTick;
 window.Launch = {
   stack:stackRocket, rollout:startRollout, fuel:fuelRocket,
   launch:launchRocket, sep:function(){ stageSep(false); },
+  setMission:setMission, missionCost:missionCost,
   costs:{ stack:STACK_COST, engines:STACK_ENGINES, fuel:FUEL_LOAD },
   flight:function(){ return flight; },
   sync:syncRocketVisual

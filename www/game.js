@@ -23,7 +23,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.4.5';
+var APP_VERSION = '0.5.0';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -110,8 +110,12 @@ function freshState(){
     fuel:{ methane:0, lox:0, producing:false, batchEndsAt:0 },
     mining:{ miners:1, trucks:0, robots:[],
                assignments:{ miner:[null], truck:[] } },
-    rocket:{ status:'none', endsAt:0, totalMs:0 },
+    rocket:{ status:'none', endsAt:0, totalMs:0, mission:'orbit' },
     missions:{ launches:0, orbits:0, boosterLandings:0 },
+    moon:{ tankerFlights:0, orbitalFuel:0, landed:false, landings:0,
+           res:{ ice:0, titanium:0, regolith:0 }, mined:0,
+           base:{ habitat:false, solar:false, iceDrill:false, pad:false },
+           roverTarget:null },
     company:'', rocketName:'', cleared:[] };
   RES.forEach(function(r){ s.res[r.id] = 0; });
   /* build from zero (his word 2026-12-23): no starting materials.
@@ -153,7 +157,7 @@ try {
       trucks:(state.minedIron > 0 || state.buildings.length) ? 1 : 0,
       robots:[] };
   }
-  ['staff','research','engines','fuel','mining','rocket','missions'].forEach(function(k){
+  ['staff','research','engines','fuel','mining','rocket','missions','moon'].forEach(function(k){
     if (!state[k]) state[k] = d[k];
     else Object.keys(d[k]).forEach(function(f){
       if (state[k][f] === undefined) state[k][f] = d[k][f];
@@ -165,6 +169,8 @@ try {
       miner:Array(state.mining.miners).fill(state.truckTarget || null),
       truck:Array(state.mining.trucks).fill(state.truckTarget || null) };
   }
+  if (!state.moon.res) state.moon.res = { ice:0, titanium:0, regolith:0 };
+  if (!state.moon.base) state.moon.base = { habitat:false, solar:false, iceDrill:false, pad:false };
   if (!Array.isArray(state.cleared)) state.cleared = []; // v0.4.4: cleared trees/rocks
   if (state.company === undefined) state.company = '';
   if (state.rocketName === undefined) state.rocketName = '';
@@ -987,7 +993,13 @@ var OBJECTIVES = [
   { text:'Roll out + fuel the rocket (30 methane + 100 LOX)', done:function(){ return ['ready','launched'].indexOf(state.rocket.status) >= 0 || state.missions.launches > 0; } },
   { text:'Launch! Fly the gravity turn (tilt gradually)', done:function(){ return state.missions.launches >= 1; } },
   { text:'Reach orbit (ship insertion succeeds)', done:function(){ return state.missions.orbits >= 1; } },
-  { text:'Land the booster upright on the pad', done:function(){ return state.missions.boosterLandings >= 1; } }
+  { text:'Land the booster upright on the pad', done:function(){ return state.missions.boosterLandings >= 1; } },
+  { text:'Fly a tanker to orbit (Program: mission Tanker, stack + launch)', done:function(){ return state.moon.tankerFlights >= 1; } },
+  { text:'Fill the orbital fuel depot (2 tanker flights)', done:function(){ return state.moon.orbitalFuel >= 2 || state.moon.landed; } },
+  { text:'Moon mission: stack the Moon ship, launch, land on the Moon', done:function(){ return state.moon.landed; } },
+  { text:'Mine lunar resources (tap a Moon deposit, rover hauls 4/trip)', done:function(){ return state.moon.mined >= 10; } },
+  { text:'Build the lunar habitat (20 regolith + 10 titanium)', done:function(){ return state.moon.base.habitat; } },
+  { text:'Build the lunar solar array (10 regolith + 6 titanium)', done:function(){ return state.moon.base.solar; } }
 ];
 function hasBuilding(id){ return state.buildings.some(function(b){ return b.type === id; }); }
 function refreshObjectives(){
@@ -1618,7 +1630,9 @@ el.addEventListener('pointermove', function(ev){
     return;
   }
   var scale = camDist / window.innerHeight * 1.9;
-  camTarget.x = clamp(camTarget.x - (ev.clientX - prev.x) * scale, -WORLD / 2, WORLD / 2);
+  var viewCx = (window.Moon && window.Moon.view() === 'moon') ? 400 : 0;
+  camTarget.x = clamp(camTarget.x - (ev.clientX - prev.x) * scale,
+                      viewCx - WORLD / 2, viewCx + WORLD / 2);
   camTarget.z = clamp(camTarget.z - (ev.clientY - prev.y) * scale * 1.25, -WORLD / 2, WORLD / 2);
   applyCamera();
 });
@@ -1630,7 +1644,9 @@ function endPointer(ev){
   if (pointers.size < 2) pinchDist = 0;
   if (wasTap){
     var t = pickTile(ev.clientX, ev.clientY);
-    if (t && inGrid(t.x, t.y)){
+    if (t && window.Moon && window.Moon.view() === 'moon' && !placing){
+      window.Moon.tap(t.wx, t.wz);
+    } else if (t && inGrid(t.x, t.y)){
       if (placing) movePreview(t.x - Math.floor(placing.def.w / 2),
                                t.y - Math.floor(placing.def.h / 2));
       else {
@@ -1678,6 +1694,7 @@ function loop(now){
   updateClearing(dt);
   if (window.ProgramTick) window.ProgramTick(now, dt);
   if (window.LaunchTick) window.LaunchTick(now, dt);
+  if (window.MoonTick) window.MoonTick(now, dt);
   if (ring.visible){ var s = 1 + Math.sin(now / 280) * 0.08; ring.scale.set(s, s, 1); }
   if (destMarker.visible){
     var ds = 1 + Math.sin(now / 220) * 0.18; destRing.scale.set(ds, ds, 1);

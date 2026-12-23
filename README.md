@@ -3,7 +3,24 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.4.5 — background music
+## Status: v0.5.0 — Moon landing + lunar base
+
+v0.5.0 (guide Step 7; numbered 0.5.0 because 0.4.x shipped UI/BGM
+iterations): mission selector in Program > Launch (Orbit / Tanker /
+Moon ship). Tanker flights fill the orbital fuel depot (2 flights);
+the Moon ship (needs depot 2/2 + Engine Mk2, extra stack cost)
+refuels in orbit, then the player lands the lander on the Moon in
+1.62 m/s² gravity (hold thrust + tilt, touchdown limits). Moon map:
+regolith plain, craters, Earth in black sky, ice/titanium/regolith
+deposits; lunar rover hauls 4/trip to the lander. Lunar base built
+from Moon resources in Program > Moon: habitat (20 regolith +
+10 titanium), solar array (10+6), ice drill (8 titanium + 8 regolith,
++1 ice/6 s), landing pad (15 regolith). Earth/Moon view toggle
+after landing. Objectives now 28. Autopilot-verified headless
+(`tests/moon-test.js`): Moon-ship orbit 100 km/6.86 km/s, touchdown
+vy -4.1, rover haul, all four base buildings, no errors.
+
+## v0.4.5 — background music
 
 v0.4.5 (his word 2026-12-23: "Also add bgm"): procedural WebAudio
 background music in `www/bgm.js` — no audio files, no copyrighted
@@ -281,8 +298,8 @@ for v0.4 (Step 7).
    orbit = +25 iron sponsor bonus), mission report. Autopilot-verified
    headless: full stack→rollout→fuel→launch→orbit (100 km, 6.87 km/s)
    and booster touchdown (vy -7.7, vx -1.0, on pad).
-3. **v0.4 Moon** (Step 7): tanker refuel flights, Moon map, ice/titanium/
-   regolith mining, lunar base.
+3. ~~Moon (Step 7)~~ **done v0.5.0**: tanker refuel, Moon landing,
+   ice/titanium/regolith mining, lunar base.
 4. ~~APK wrap~~ **done 2026-12-23 at his word**: `dist/Rocketery3D-v0.3.0.apk`
    (206 KB, package `id.rocketery3d.game`, vc300, minSdk 26/target 34,
    landscape, WebView + bundled www, rocket icon,

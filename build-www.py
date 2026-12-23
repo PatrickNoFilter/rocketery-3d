@@ -10,7 +10,7 @@ import pathlib, hashlib, json, zipfile
 ROOT = pathlib.Path(__file__).parent
 VERSION = json.loads((ROOT / "www" / "version.json").read_text())["version"]
 FILES = ["index.html", "game.js", "program.js", "launch.js", "assets.js",
-         "version.json", "bgm.js", "lib/three.min.js"]
+         "version.json", "moon.js", "bgm.js", "lib/three.min.js"]
 
 zip_name = f"Rocketery3D-www-v{VERSION}.zip"
 zip_path = ROOT / "dist" / zip_name

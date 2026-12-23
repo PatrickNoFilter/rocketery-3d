@@ -525,8 +525,26 @@ function renderProgram(){
   /* Launch section (v0.3) */
   var rk = state.rocket, LC = window.Launch ? window.Launch.costs : null;
   html += '<h3>' + A.icons.pad + ' Launch</h3>';
+  var mission = rk.mission || 'orbit';
+  if (rk.status === 'none'){
+    html += row('<b>Mission:</b> ' +
+      ['orbit','tanker','moon'].map(function(m){
+        var label = m === 'orbit' ? '🛰️ Orbit' :
+                    m === 'tanker' ? '⛽ Tanker' : '🌕 Moon ship';
+        return '<button class="btn' + (mission === m ? '' : ' ghost') +
+          '" data-action="mission-' + m + '">' + label + '</button>';
+      }).join(' ') +
+      '<div class="sub">' + (mission === 'orbit'
+        ? 'Standard flight to orbit.'
+        : mission === 'tanker'
+        ? 'Tanker fills the orbital fuel depot (' + state.moon.orbitalFuel +
+          '/2). Needs one orbit first.'
+        : 'Moon ship refuels at the orbital depot (needs 2/2, now ' +
+          state.moon.orbitalFuel + '/2) + Engine Mk2, then you land on the Moon.') +
+      '</div>', '');
+  }
   html += row('<b>Rocket: ' + rk.status + '</b>' +
-    '<div class="sub">Stack: ' + costText(LC.stack) + ' + ' + LC.engines +
+    '<div class="sub">Stack: ' + costText(window.Launch.missionCost()) + ' + ' + LC.engines +
     ' tested engines (have ' + state.engines.tested + '). ' +
     'Fuel load: ' + LC.fuel.methane + ' methane + ' + LC.fuel.lox + ' LOX.</div>' +
     '<div class="sub">Missions: ' + state.missions.launches + ' launches · ' +
@@ -537,7 +555,7 @@ function renderProgram(){
     rk.status === 'none'
       ? actionBtn('stack-rocket', 'Stack rocket',
           hasBuilding('assembly') && state.staff.engineer >= 1 &&
-          state.engines.tested >= LC.engines && canAfford(LC.stack))
+          state.engines.tested >= LC.engines && canAfford(window.Launch.missionCost()))
       : rk.status === 'stacked'
       ? actionBtn('rollout', 'Roll out', hasBuilding('pad'))
       : rk.status === 'onpad'
@@ -546,6 +564,29 @@ function renderProgram(){
       : rk.status === 'ready'
       ? actionBtn('launch-rocket', '🚀 LAUNCH', true)
       : actionBtn('launch-wait', rk.status + '…', false));
+  /* Moon section (v0.5) */
+  var mn = state.moon;
+  html += '<h3>🌕 Moon</h3>';
+  html += row('<b>Orbital depot: ' + mn.orbitalFuel + '/2</b> · tanker flights ' +
+    mn.tankerFlights + (mn.landed ? ' · <b>landed on the Moon</b> (' +
+      mn.landings + ')' : '') +
+    '<div class="sub">🧊 Ice <b>' + mn.res.ice + '</b> · ⬜ Titanium <b>' +
+    mn.res.titanium + '</b> · 🌑 Regolith <b>' + mn.res.regolith + '</b>' +
+    (mn.landed ? ' — tap a Moon deposit to send the rover (4/trip).' : '') +
+    '</div>',
+    mn.landed ? actionBtn('moon-view', '🌕 View Moon', true) : '');
+  if (mn.landed && window.Moon){
+    Object.keys(window.Moon.costs).forEach(function(id){
+      var cost = window.Moon.costs[id];
+      var costLine = Object.keys(cost).map(function(k){
+        return cost[k] + ' ' + k + ' (have ' + mn.res[k] + ')'; }).join(' · ');
+      html += row('<b>' + window.Moon.names[id] + '</b>' +
+        '<div class="sub">' + (mn.base[id] ? '✅ Built' : costLine) + '</div>',
+        mn.base[id] ? actionBtn('moon-built-' + id, 'Built', false)
+          : actionBtn('moon-build-' + id, 'Build',
+              Object.keys(cost).every(function(k){ return mn.res[k] >= cost[k]; })));
+    });
+  }
   programEl.innerHTML = html;
   programEl.scrollTop = scroll;
   programEl.querySelectorAll('[data-action]').forEach(function(btn){
@@ -564,6 +605,9 @@ function renderProgram(){
       else if (a === 'rollout') window.Launch.rollout();
       else if (a === 'fuel-rocket') window.Launch.fuel();
       else if (a === 'launch-rocket') window.Launch.launch();
+      else if (a.indexOf('mission-') === 0) window.Launch.setMission(a.slice(8));
+      else if (a === 'moon-view'){ toggleProgram(false); window.Moon.setView('moon'); }
+      else if (a.indexOf('moon-build-') === 0) window.Moon.buildBase(a.slice(11));
       else if (a === 'close-program') toggleProgram(false);
     });
   });
