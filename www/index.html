@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Rocketery 3D — v0.3.3</title>
+<title>Rocketery 3D — v0.3.4</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#87b7d9;
@@ -19,7 +19,7 @@
     font-size:13px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap}
   .chip b{font-variant-numeric:tabular-nums}
   #title{background:#123a52;color:#fff}
-  #minimapWrap{position:fixed;top:44px;right:8px;z-index:5;background:rgba(255,255,255,.9);
+  #minimapWrap{position:fixed;top:94px;right:8px;z-index:5;background:rgba(255,255,255,.9);
     border-radius:10px;padding:4px;box-shadow:0 1px 5px rgba(0,0,0,.3)}
   #minimap{display:block;border-radius:6px}
   #menuBtn{position:fixed;top:44px;left:8px;z-index:7;background:#123a52;color:#fff;
@@ -28,22 +28,24 @@
   #currentMission{position:fixed;top:90px;left:8px;z-index:5;background:rgba(255,255,255,.92);
     border-radius:10px;padding:6px 10px;font-size:12px;font-weight:600;max-width:240px;
     box-shadow:0 1px 5px rgba(0,0,0,.3)}
-  #menu{position:fixed;top:44px;left:8px;z-index:8;width:min(380px,94vw);
-    max-height:min(78vh,660px);overflow-y:auto;background:rgba(255,255,255,.97);
+  #menu{position:fixed;top:44px;left:8px;z-index:8;width:min(600px,96vw);
+    max-height:calc(100vh - 56px);background:rgba(255,255,255,.97);
     border-radius:14px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;
-    font-size:13.5px}
+    flex-direction:column;font-size:13.5px}
+  #menuBody{display:flex;flex-direction:row;gap:12px;flex:1;min-height:0;margin-top:10px}
+  #menuContent{flex:1;min-width:0;overflow-y:auto;padding-right:2px}
   #menu h2{margin:0;font-size:17px;color:#123a52}
   #menu .menuHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  #menuTabs{display:flex;gap:8px;margin:10px 0 4px}
-  #menuTabs button{flex:1;border:0;border-radius:9px;padding:10px;font-size:14px;
+  #menuTabs{display:flex;flex-direction:column;gap:8px;flex:0 0 136px}
+  #menuTabs button{border:0;border-radius:9px;padding:14px 10px;font-size:14px;text-align:left;
     font-weight:800;background:#e3edf4;color:#123a52;cursor:pointer;touch-action:manipulation}
   #menuTabs button.sel{background:#1976d2;color:#fff}
-  #missionList{line-height:1.5;padding:6px 0}
+  #missionList{line-height:1.5;padding:2px 0 6px}
   #missionList .done{color:#2e7d32;text-decoration:line-through}
   #missionList .current{background:#fff3d6;border-radius:8px;padding:4px 8px;font-weight:700}
   #missionList .todo{color:#33505f;padding:2px 8px}
-  #menuBuildings{display:none;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0}
-  #menuUpdate{display:none;padding:8px 0;line-height:1.5}
+  #menuBuildings{display:none;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:8px;padding:2px 0 8px}
+  #menuUpdate{display:none;padding:2px 0 8px;line-height:1.5}
   #menuUpdate .ver{font-size:15px;font-weight:700;color:#123a52}
   #menuUpdate .status{margin:8px 0;color:#33505f}
   #menuUpdate .status.ok{color:#2e7d32;font-weight:700}
@@ -74,8 +76,7 @@
   .btn.ghost{background:#e3edf4;color:#123a52}
   .btn:disabled{background:#9db8c6;cursor:default}
   #bottombar{bottom:0;flex-direction:column;align-items:stretch;gap:6px;
-    background:linear-gradient(transparent,rgba(10,35,52,.55) 30%);padding-top:18px;
-    padding-right:184px} /* keep Place clear of the Program button */
+    background:linear-gradient(transparent,rgba(10,35,52,.55) 30%);padding-top:18px}
   #placeBar{display:none;gap:8px;align-items:center;justify-content:center;
     flex-wrap:wrap;pointer-events:auto}
   #placeMsg{color:#fff;font-weight:700;font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
@@ -91,11 +92,11 @@
     background:rgba(18,58,82,.95);color:#fff;border-radius:999px;padding:8px 16px;
     font-size:14px;font-weight:600;display:none;max-width:92vw;text-align:center;
     box-shadow:0 2px 10px rgba(0,0,0,.4)}
-  #programBtn{position:fixed;right:8px;bottom:16px;z-index:6;background:#c94f4f;
+  #programBtn{position:fixed;right:8px;top:44px;z-index:6;background:#c94f4f;
     color:#fff;border:0;border-radius:999px;padding:11px 18px;font-size:15px;font-weight:800;
     box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;touch-action:manipulation}
-  #program{position:fixed;right:8px;bottom:16px;z-index:8;width:min(380px,94vw);
-    max-height:min(72vh,640px);overflow-y:auto;background:rgba(255,255,255,.97);
+  #program{position:fixed;right:8px;top:44px;z-index:8;width:min(400px,94vw);
+    max-height:calc(100vh - 56px);overflow-y:auto;background:rgba(255,255,255,.97);
     border-radius:14px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;
     font-size:13.5px}
   #program h2{margin:0 0 2px;font-size:17px;color:#123a52}
@@ -137,12 +138,12 @@
     #topbar::-webkit-scrollbar{display:none}
     .chip{font-size:12px;padding:4px 8px}
     #menuBtn{top:42px} #currentMission{top:88px;max-width:180px;font-size:11px}
-    #minimapWrap{top:42px}
-    #programBtn{position:fixed;right:8px;bottom:16px;z-index:6;background:#c94f4f;
+    #minimapWrap{top:92px}
+    #programBtn{position:fixed;right:8px;top:44px;z-index:6;background:#c94f4f;
     color:#fff;border:0;border-radius:999px;padding:11px 18px;font-size:15px;font-weight:800;
     box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;touch-action:manipulation}
-  #program{position:fixed;right:8px;bottom:16px;z-index:8;width:min(380px,94vw);
-    max-height:min(72vh,640px);overflow-y:auto;background:rgba(255,255,255,.97);
+  #program{position:fixed;right:8px;top:44px;z-index:8;width:min(400px,94vw);
+    max-height:calc(100vh - 56px);overflow-y:auto;background:rgba(255,255,255,.97);
     border-radius:14px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;
     font-size:13.5px}
   #program h2{margin:0 0 2px;font-size:17px;color:#123a52}
@@ -178,8 +179,18 @@
     width:min(420px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.5);font-size:15px;line-height:1.55}
   #report h2{margin:0 0 8px;color:#123a52}
   #hint{display:none}
-    #programBtn{bottom:16px}
+    #programBtn{top:42px}
     .card{width:104px}
+    #menuTabs{flex-basis:112px}
+    #menuTabs button{padding:12px 8px;font-size:13px}
+  }
+  @media (max-height:500px){
+    #menu{top:40px;max-height:calc(100vh - 48px);padding:10px 12px}
+    #program{top:40px;max-height:calc(100vh - 48px)}
+    #programBtn{top:40px}
+    #minimapWrap{top:88px}
+    #menuTabs{flex-basis:122px}
+    #menuTabs button{padding:11px 9px}
   }
 </style>
 </head>
@@ -192,11 +203,13 @@
 <div id="currentMission"></div>
 <div id="menu">
   <div class="menuHead"><h2>☰ Menu</h2><button class="btn ghost" id="menuClose">Close</button></div>
+  <div id="menuBody">
   <div id="menuTabs">
     <button id="tabMission" class="sel">🎯 Mission</button>
     <button id="tabBuildings">🏗️ Buildings</button>
     <button id="tabUpdate">🔄 Update</button>
   </div>
+  <div id="menuContent">
   <div id="missionList"></div>
   <div id="menuBuildings"></div>
   <div id="menuUpdate">
@@ -206,6 +219,8 @@
       <button class="btn" id="updCheckBtn">Check for updates</button>
       <button class="btn" id="updNowBtn" style="display:none">Update now</button>
     </div>
+  </div>
+  </div>
   </div>
   <div id="menuFooter">
     <button class="btn ghost" id="menuProgramBtn">🚀 Program</button>

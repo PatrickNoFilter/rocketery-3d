@@ -3,7 +3,19 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.3.3 — HQ building after Mining depot
+## Status: v0.3.4 — Menu tabs in a column, Program at top
+
+v0.3.4 (his word 2026-12-23): ☰ Menu sub-tabs (🎯 Mission / 🏗️ Buildings /
+🔄 Update) now run down a vertical column on the left of the panel, with
+the tab content beside them flowing in rows (building cards wrap in rows;
+content scrolls, tab column stays). 🚀 Program button moved from
+bottom-right to top-right under the header (minimap shifted below it);
+the Program panel opens anchored from the top. Menu footer keeps Program +
+Reset save as secondary entries. No gameplay/save changes. Verified
+headless at 915×412 + desktop: `tests/v034-test.js`. APK v0.3.4/vc304,
+INTERNET only.
+
+## v0.3.3 — HQ building after Mining depot
 
 v0.3.3 (his word 2026-12-23): buildable **HQ building** (10 iron, 2×2,
 unique) in ☰ Menu > Buildings, locked until the Mining depot is built
@@ -33,7 +45,7 @@ marker), tap a deposit to mine by hand (loop until redirected), tap base
 camp to come home and unload. Save envelope v2 unchanged; a saved mining
 order still resumes on load, fresh saves idle.
 
-Play: open `dist/Rocketery3D-v0.3.3.html` (single file, works offline) or
+Play: open `dist/Rocketery3D-v0.3.4.html` (single file, works offline) or
 serve `www/`. Source: `www/index.html`, `www/assets.js` (~700 lines),
 `www/game.js` (~700 lines), `www/program.js` (~560 lines),
 `www/launch.js` (~560 lines). Tests: `tests/launch-test.js`,
