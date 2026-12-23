@@ -3,7 +3,18 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.4.4 — placement clears trees/rocks
+## Status: v0.4.5 — background music
+
+v0.4.5 (his word 2026-12-23: "Also add bgm"): procedural WebAudio
+background music in `www/bgm.js` — no audio files, no copyrighted
+music, offline. Calm space-industrial loop at 72 BPM: Am9–Fmaj7–
+Cmaj9–G6 pads, sub bass, sparse echoing bell arpeggio, pattern/voicing
+variation per loop; a gentle pulse joins during flight. Starts only
+after the first tap (autoplay policy), 🔊/🔇 HUD toggle under the
+minimap with the mute choice persisted in settings, pauses when the
+app is hidden and resumes on return.
+
+## v0.4.4 — placement clears trees/rocks
 
 v0.4.4 (his word 2026-12-23: "Make the building placement can destroy
 the rock or tree so it can be placed anywhere except the existing

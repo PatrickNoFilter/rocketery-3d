@@ -4,11 +4,11 @@ Old dist files are never overwritten: bump VERSION for a new build."""
 import pathlib, hashlib
 
 ROOT = pathlib.Path(__file__).parent
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 
 def inline(page, out_name):
     html = (ROOT / "www" / page).read_text()
-    for src in ["lib/three.min.js", "assets.js", "game.js", "program.js", "launch.js"]:
+    for src in ["lib/three.min.js", "assets.js", "game.js", "program.js", "launch.js", "bgm.js"]:
         tag = f'<script src="{src}"></script>'
         if tag in html:
             code = (ROOT / "www" / src).read_text()
