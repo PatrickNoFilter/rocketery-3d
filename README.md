@@ -3,7 +3,27 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.4.0 — in-app HTML/assets self-update
+## Status: v0.4.1 — base camp stockpile
+
+v0.4.1 (his word 2026-12-23: "Make the base camp into stockpile, the
+stock can seen increasing"): the base camp pad is now a visible
+stockpile — one pile per resource (iron/copper/chromium/nickel ore
+heaps with chunks, silica crystals, nat. gas barrels) in a 3x2 grid on
+the pad, log-scaled in stages (0 empty spot, 1-9 small, 10-49, 50-199,
+200-999, 1000+ huge) so the first hand-mined load shows and 1317 iron
+is a big heap. Deliveries pulse their pile as it grows; spending
+shrinks it. Piles stay on the pad permanently (stockpile yard) even
+after the HQ building becomes the unload point; tapping the pad shows
+stock amounts live. Targets update only when totals change (hooked
+into refreshHUD), shared geometry/materials. First in-app bundle
+update for the v0.4.0 shell: release carries www zip + manifest + APK.
+Verified headless: tests/v041-test.js (fresh empty, delivery growth,
+tap panel, his stock levels stages/scales, spending shrink, 0 errors;
+screenshots dist/v0.4.1-stockpile-low.png / -high.png). APK
+v0.4.1/vc401, INTERNET only, same cert. No APK sent to him — GitHub
+release only, his app self-updates.
+
+## v0.4.0 — in-app HTML/assets self-update
 
 v0.4.0 (his word 2026-12-23: "Can we make update inside the app, the
 html, assets update inside the app?"): the Android shell now serves

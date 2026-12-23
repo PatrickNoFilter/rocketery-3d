@@ -1,5 +1,9 @@
 'use strict';
-/* Rocketery 3D v0.4.0 — in-app HTML/assets self-update: the Android shell
+/* Rocketery 3D v0.4.1 — base camp is a visible stockpile: one pile per
+   resource on the pad, log-scaled stages, grows (with a pulse) as
+   deliveries land; tap it for stock amounts. First in-app bundle
+   update for the v0.4.0 shell.
+   v0.4.0 — in-app HTML/assets self-update: the Android shell
    serves this bundle from https://rocketery.local/ and can download,
    verify (SHA-256), swap and roll back www bundles without an APK
    reinstall. Save migrated once from the old file:// origin.
@@ -15,7 +19,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.4.0';
+var APP_VERSION = '0.4.1';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -320,11 +324,30 @@ DEPOSITS.forEach(function(d){
   scene.add(grp); d.group = grp;
 });
 
-/* Empty base camp (his word 2026-12-23: "at first make it empty building
-   first"): no prebuilt building at start — just an empty concrete pad
-   with corner posts and a flag as the drop-off point. The player builds
-   everything himself. */
-(function buildEmptyBase(){
+/* Base camp = stockpile (his word 2026-12-23: "Make the base camp into
+   stockpile, the stock can seen increasing"). Still no prebuilt
+   building: the concrete pad carries one visible pile per resource —
+   ore heaps, silica crystals, gas barrels — each log-scaled in stages
+   (0 empty spot, 1-9 small, 10-49, 50-199, 200-999, 1000+ huge) so the
+   first hand-mined load already shows and 1317 iron reads as a big
+   heap without exploding geometry. A delivery pulses its pile as it
+   grows; spending shrinks it. The piles stay on the base camp pad
+   permanently (the stockpile yard) even after the HQ building becomes
+   the unload point. Tap the pad for stock amounts.
+   Perf: shared geometries/materials, ~6 meshes per pile, targets update
+   only when resource totals change (refreshStockpile via refreshHUD),
+   animation runs only while a pile is growing/pulsing. */
+var STOCK_SHADES = {   // [main, dark chunk, light chunk] per resource
+  iron:     [0xb5651d, 0x7a4210, 0xd98d4a],
+  copper:   [0xd97b3f, 0xa35424, 0xf0a56a],
+  chromium: [0xc9d2d8, 0x8d9aa4, 0xeef4f8],
+  nickel:   [0x7fae7a, 0x527a4e, 0xa8cba2],
+  silica:   [0x9fd4e8, 0x5aa7c7, 0xd8f2fc],
+  gas:      [0xf2c14e, 0x8a6a1d, 0xf7d98a]
+};
+var stockPiles = [];   // { res, heap, spot, amount, stage, scale, target, pulse }
+var stockInit = false;
+(function buildStockpile(){
   var grp = new THREE.Group();
   var cx = tileCenter(HQ.x) + TILE / 2, cz = tileCenter(HQ.y) + TILE / 2;
   var half = HQ.w * TILE / 2;
@@ -333,11 +356,111 @@ DEPOSITS.forEach(function(d){
   });
   var pole = box(0.09, 2.6, 0.09, 0x6b4f30, -half, 1.3, -half); grp.add(pole);
   var flag = box(0.95, 0.55, 0.05, 0xc94f4f, -half + 0.5, 2.25, -half); grp.add(flag);
-  var crate = box(0.7, 0.7, 0.7, 0xb08954, half - 0.5, 0.35, half - 0.5); grp.add(crate);
-  var lab = A.labelSprite('Base camp', '#123a52'); lab.position.y = 3.4; grp.add(lab);
+  var lab = A.labelSprite('Stockpile', '#123a52'); lab.position.y = 3.4; grp.add(lab);
+
+  /* shared pile geometry, built once */
+  var heapGeo = new THREE.ConeGeometry(0.62, 0.9, 7);
+  var chunkGeo = new THREE.DodecahedronGeometry(0.17, 0);
+  var crystalGeo = new THREE.ConeGeometry(0.14, 0.6, 5);
+  var barrelGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.64, 10);
+  var bandGeo = new THREE.TorusGeometry(0.215, 0.035, 6, 14);
+  var spotGeo = new THREE.CircleGeometry(0.66, 20);
+  var chunkSpots = [[0.42,0.10,0.18],[-0.38,0.10,0.30],[0.10,0.10,-0.45],
+                    [-0.20,0.42,-0.10],[0.24,0.55,0.14]];
+  var barrelSpots = [[0,0],[-0.44,0.16],[0.44,0.16],[-0.22,-0.36],[0.22,-0.36]];
+
+  RES.forEach(function(r, i){
+    var px = (i % 3 - 1) * 1.3, pz = (Math.floor(i / 3) - 0.5) * 1.9;
+    var shades = STOCK_SHADES[r.id];
+    var spot = new THREE.Mesh(spotGeo, new THREE.MeshBasicMaterial({
+      color:shades[1], transparent:true, opacity:0.28, depthWrite:false }));
+    spot.rotation.x = -Math.PI / 2;
+    spot.position.set(px, 0.14, pz);
+    grp.add(spot);
+    var heap = new THREE.Group();
+    heap.position.set(px, 0.12, pz);
+    if (r.id === 'gas'){
+      barrelSpots.forEach(function(b, j){
+        var barrel = new THREE.Mesh(barrelGeo, A.material(shades[0]));
+        barrel.position.set(b[0], 0.32, b[1]); heap.add(barrel);
+        var band = new THREE.Mesh(bandGeo, A.material(shades[1]));
+        band.rotation.x = Math.PI / 2;
+        band.position.set(b[0], j === 0 ? 0.5 : 0.32, b[1]); heap.add(band);
+      });
+    } else {
+      var cone = new THREE.Mesh(heapGeo, A.material(shades[0]));
+      cone.position.y = 0.45; heap.add(cone);
+      chunkSpots.forEach(function(c, j){
+        var chunk = new THREE.Mesh(chunkGeo,
+          A.material(j % 2 ? shades[2] : shades[1]));
+        chunk.position.set(c[0], c[1], c[2]);
+        chunk.rotation.set(j * 1.1, j * 2.3, j * 0.7);
+        heap.add(chunk);
+      });
+      if (r.id === 'silica'){
+        [[0.3,0.2],[-0.32,0.12],[0.05,-0.34],[-0.1,0.38]].forEach(function(c, j){
+          var cr = new THREE.Mesh(crystalGeo, A.material(shades[2]));
+          cr.position.set(c[0], 0.55, c[1]);
+          cr.rotation.z = (j - 1.5) * 0.22;
+          heap.add(cr);
+        });
+      }
+    }
+    heap.visible = false;
+    grp.add(heap);
+    stockPiles.push({ res:r.id, heap:heap, spot:spot, amount:-1, stage:0,
+                      scale:0, target:0, pulse:0 });
+  });
   grp.position.set(cx, 0, cz);
   scene.add(grp);
 })();
+function stockStage(amount){
+  if (amount <= 0) return 0;
+  if (amount < 10) return 1;
+  if (amount < 50) return 2;
+  if (amount < 200) return 3;
+  if (amount < 1000) return 4;
+  return 5;
+}
+function stockScale(amount){
+  if (amount <= 0) return 0;
+  /* log scale: first load visible, 1317 iron big but bounded */
+  return Math.min(1.22, 0.34 + 0.27 * Math.log10(1 + amount));
+}
+function refreshStockpile(){
+  if (!stockPiles.length) return;
+  var changed = false;
+  stockPiles.forEach(function(p){
+    var amt = Math.floor(state.res[p.res] || 0);
+    if (amt === p.amount) return;
+    if (stockInit && amt > p.amount) p.pulse = 1;  // delivery landed: grow + pulse
+    p.amount = amt;
+    p.stage = stockStage(amt);
+    p.target = stockScale(amt);
+    if (!stockInit) p.scale = p.target;             // load: already at size
+    p.heap.scale.set(p.scale, p.scale * 1.12, p.scale);
+    p.heap.visible = amt > 0 || p.scale > 0.02;
+    p.spot.material.opacity = amt > 0 ? 0.45 : 0.28;
+    changed = true;
+  });
+  stockInit = true;
+  if (changed && typeof selected !== 'undefined' && selected &&
+      selected.kind === 'hq') refreshPanel();       // live amounts if open
+}
+function updateStockpile(dt){
+  stockPiles.forEach(function(p){
+    if (p.pulse <= 0 && Math.abs(p.scale - p.target) < 0.002){
+      if (p.target === 0 && p.heap.visible) p.heap.visible = false;
+      return;
+    }
+    p.scale += (p.target - p.scale) * Math.min(1, dt * 5);
+    if (Math.abs(p.scale - p.target) < 0.002) p.scale = p.target;
+    p.pulse = Math.max(0, p.pulse - dt * 1.4);
+    var s = p.scale * (1 + 0.16 * Math.sin(p.pulse * Math.PI));
+    p.heap.scale.set(s, s * 1.12, s);
+    p.heap.visible = p.scale > 0.02;
+  });
+}
 
 /* buildings from the asset library (merged by colour, ghost = preview) */
 function buildingMesh(def, ghost){
@@ -686,6 +809,7 @@ function refreshHUD(){
   html += '<span class="chip">' + A.icons.lox + ' LOX <b>' + Math.floor(state.fuel.lox) + '</b></span>';
   html += '<span class="chip" id="fpsChip">– fps</span>';
   topbar.innerHTML = html;
+  refreshStockpile();   // piles follow the same totals the HUD shows
 }
 var OBJECTIVES = [
   { text:'Tap the ground to move your miner; tap an iron deposit to mine by hand (gather 6 iron)', done:function(){ return state.minedIron >= 6; } },
@@ -1025,7 +1149,7 @@ function drawMinimap(){
     minimap.fillStyle = RES_BY_ID[d.res].css;
     minimap.fillRect(d.x * cell, d.y * cell, cell, cell);
   });
-  minimap.fillStyle = '#123a52';
+  minimap.fillStyle = '#8a6a45';   // stockpile pad
   minimap.fillRect(HQ.x * cell, HQ.y * cell, HQ.w * cell, HQ.h * cell);
   state.buildings.forEach(function(b){
     var def = BLD_BY_ID[b.type];
@@ -1162,12 +1286,15 @@ function refreshPanel(){
       '<button class="btn ghost" id="closeBtn">Close</button>';
     document.getElementById('sendBtn').addEventListener('click', function(){ sendGatherers(d); });
   } else if (selected.kind === 'hq'){
-    panel.innerHTML = '<h3>⛺ Base camp (empty)</h3><p>' +
+    var stockLine = RES.map(function(r){
+      return r.icon + ' ' + r.name + ' <b>' + Math.floor(state.res[r.id]) + '</b>';
+    }).join(' · ');
+    panel.innerHTML = '<h3>📦 Stockpile (base camp)</h3><p>' + stockLine + '</p><p>' +
       (hasBuilding('hq')
-        ? 'Empty plot — your gatherers now unload at the HQ building.'
-        : 'Empty plot — miners and trucks unload here until you build the HQ building ' +
-          '(after the Mining depot). Nothing is prebuilt: gather iron by hand, ' +
-          'then build everything yourself.') + '</p>' +
+        ? 'Your gatherers unload at the HQ building; the piles here grow ' +
+          'with everything in stock.'
+        : 'Miners and trucks unload here until you build the HQ building ' +
+          '(after the Mining depot). Watch the piles grow with every load.') + '</p>' +
       '<button class="btn" id="homeBtn">Send miner home</button> ' +
       '<button class="btn ghost" id="closeBtn">Close</button>';
     document.getElementById('homeBtn').addEventListener('click', function(){ directMinerHome(); });
@@ -1176,7 +1303,7 @@ function refreshPanel(){
     panel.innerHTML = '<h3>' + def.icon + ' ' + def.name + '</h3>' +
       '<p>Unlocks: ' + def.unlocks + '.' +
       (def.id === 'hq'
-        ? '<br>Your gatherers unload resources here now.'
+        ? '<br>Your gatherers unload resources here now. Stock piles grow on the base camp stockpile pad.'
         : '<br>Staffing and production arrive in the next milestone.') + '</p>' +
       '<button class="btn ghost" id="closeBtn">Close</button>';
   }
@@ -1362,6 +1489,7 @@ function loop(now){
   var dt = Math.min(0.05, (now - last) / 1000); last = now;
   agents.forEach(function(a){ updateAgent(a, dt, now); });
   updateRobots(dt, now);
+  updateStockpile(dt);
   if (window.ProgramTick) window.ProgramTick(now, dt);
   if (window.LaunchTick) window.LaunchTick(now, dt);
   if (ring.visible){ var s = 1 + Math.sin(now / 280) * 0.08; ring.scale.set(s, s, 1); }
@@ -1391,7 +1519,7 @@ refreshHUD(); refreshObjectives(); refreshBuildCards(); drawMinimap();
 save(); // persist migrated envelope
 if (state.minedIron === 0 && state.buildings.length === 0)
   setTimeout(function(){
-    toast('⛺ Empty base camp — your miner is idle. Tap the ground to move him, tap an iron deposit to mine by hand');
+    toast('📦 Empty stockpile — your miner is idle. Tap the ground to move him, tap an iron deposit to mine by hand');
   }, 600);
 syncAgents(); syncRobots(); refreshUnitBar(); refreshUnitChip();
 /* Fresh start: the human stands idle until directed (his word 2026-12-23).
@@ -1418,6 +1546,12 @@ window.RocketeryGame = {
   directMinerTo:directMinerTo,
   directMinerHome:directMinerHome,
   dropRect:dropRect,
+  stockpile:function(){ return stockPiles.map(function(p){
+    return { res:p.res, amount:p.amount, stage:p.stage,
+             scale:+p.scale.toFixed(3), target:+p.target.toFixed(3),
+             pulse:+p.pulse.toFixed(3), visible:p.heap.visible }; }); },
+  refreshStockpile:refreshStockpile,
+  refreshHUD:refreshHUD,
   hasBuilding:hasBuilding,
   sendGatherers:sendGatherers,
   pickTile:pickTile,
