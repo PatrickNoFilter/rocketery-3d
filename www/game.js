@@ -23,7 +23,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.5.0';
+var APP_VERSION = '0.5.1';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -251,8 +251,11 @@ markRect(HQ.x, HQ.y, HQ.w, HQ.h, 'hq');
 
 /* ---------- three.js scene ---------- */
 var container = document.getElementById('game');
-var renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'low-power' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // cap: DPR 3 = 9x pixels
+/* antialias off: MSAA is the priciest fill cost on Mali GPUs;
+   adaptive pixel ratio below keeps edges acceptable */
+var renderer = new THREE.WebGLRenderer({ antialias:false, powerPreference:'low-power' });
+var pixelCap = Math.min(window.devicePixelRatio || 1, 1.5);
+renderer.setPixelRatio(pixelCap); // cap: DPR 3 = 9x pixels
 renderer.shadowMap.enabled = false;                                  // guide: shadows off
 container.appendChild(renderer.domElement);
 
@@ -1684,7 +1687,7 @@ el.addEventListener('wheel', function(ev){
 function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
 
 /* ---------- main loop ---------- */
-var last = performance.now(), fpsFrames = 0, fpsTime = 0, mapTime = 0;
+var last = performance.now(), fpsFrames = 0, fpsTime = 0, mapTime = 0, slowWindows = 0;
 function loop(now){
   requestAnimationFrame(loop);
   var dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1704,17 +1707,29 @@ function loop(now){
   renderer.render(scene, camera);
   fpsFrames++; fpsTime += dt; mapTime += dt;
   if (fpsTime >= 0.5){
+    var fpsNow = fpsFrames / fpsTime;
     var chip = document.getElementById('fpsChip');
-    if (chip) chip.textContent = Math.round(fpsFrames / fpsTime) + ' fps · ' +
+    if (chip) chip.textContent = Math.round(fpsNow) + ' fps · ' +
       renderer.info.render.calls + ' draws';
     fpsFrames = 0; fpsTime = 0;
+    /* adaptive quality: if the GPU can't hold 30 fps, step the pixel
+       ratio down (1.5 -> 1.25 -> 1.0) instead of stuttering + BGM crackle */
+    if (fpsNow < 30 && pixelCap > 1.01){
+      slowWindows++;
+      if (slowWindows >= 4){
+        slowWindows = 0;
+        pixelCap = pixelCap > 1.3 ? 1.25 : 1.0;
+        renderer.setPixelRatio(pixelCap);
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+    } else slowWindows = 0;
   }
   if (selectedUnit){
     unitRing.position.x = selectedUnit.group.position.x;
     unitRing.position.z = selectedUnit.group.position.z;
     var us = 1 + Math.sin(now / 240) * 0.1; unitRing.scale.set(us, us, 1);
   }
-  if (mapTime >= 0.25){ drawMinimap(); refreshUnitBar(); mapTime = 0; }
+  if (mapTime >= 0.5){ drawMinimap(); refreshUnitBar(); mapTime = 0; }
 }
 
 /* ---------- init ---------- */

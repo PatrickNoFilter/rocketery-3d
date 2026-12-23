@@ -219,6 +219,7 @@ viewBtn.style.cssText = 'position:fixed;right:12px;bottom:86px;z-index:8;' +
 document.body.appendChild(viewBtn);
 function setView(v){
   view = v;
+  moonGroup.visible = v === 'moon';  // zero Moon draw cost on Earth
   if (v === 'moon'){
     camTarget.set(MX, 0, 0); camDist = 52;
     scene.background.set(0x05070f);
@@ -411,5 +412,6 @@ window.Moon = {
   landing:function(){ return landing; },
   sync:function(){ syncBase(); syncViewBtn(); }
 };
+moonGroup.visible = false;
 syncBase(); syncViewBtn();
 })();

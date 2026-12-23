@@ -23,7 +23,7 @@
   var muted = false;
   try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) {}
 
-  var ctx = null, master = null, echoIn = null;
+  var ctx = null, master = null, echoIn = null, padBus = null;
   var started = false;          // context created + scheduler running
   var timer = null;
   var nextBarTime = 0, barIndex = 0;
@@ -80,7 +80,9 @@
     if (started) return;
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    ctx = new AC();
+    /* playback latency: bigger audio buffer = no crackle when the
+       game thread hitches; music doesn't need low latency */
+    ctx = new AC({ latencyHint: 'playback' });
     var comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -18; comp.ratio.value = 4;
     comp.connect(ctx.destination);
@@ -94,13 +96,17 @@
     var wet = ctx.createGain(); wet.gain.value = 0.35;
     var damp = ctx.createBiquadFilter();
     damp.type = 'lowpass'; damp.frequency.value = 1800;
+    /* one shared lowpass for all pad voices (was a filter per note) */
+    padBus = ctx.createBiquadFilter();
+    padBus.type = 'lowpass'; padBus.frequency.value = 1100;
+    padBus.connect(master);
     echoIn = ctx.createGain();
     echoIn.connect(delay); delay.connect(damp); damp.connect(fb);
     fb.connect(delay); damp.connect(wet); wet.connect(master);
     started = true;
     nextBarTime = ctx.currentTime + 0.15;
     barIndex = 0;
-    timer = setInterval(scheduler, 200);
+    timer = setInterval(scheduler, 300);
     scheduler();
     /* fade in gently, never a blast */
     master.gain.setTargetAtTime(0.85, ctx.currentTime, 1.2);
@@ -117,14 +123,10 @@
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(peak, t + (opts.attack || 0.02));
     g.gain.setTargetAtTime(0, t + dur * 0.55, dur * 0.22);
-    var node = g;
-    if (opts.cutoff) {
-      var f = ctx.createBiquadFilter();
-      f.type = 'lowpass'; f.frequency.value = opts.cutoff;
-      g.connect(f); node = f;
-    }
     o.connect(g);
-    node.connect(master);
+    var node = g;
+    if (opts.pad && padBus) node.connect(padBus);
+    else node.connect(master);
     if (opts.echo && echoIn) node.connect(echoIn);
     o.start(t);
     o.stop(t + dur + 1.5);
@@ -141,8 +143,7 @@
       var note = m + (i === 3 && loop % 2 === 1 ? 12 : 0);
       [-6, 6].forEach(function (det) {
         tone({ midi: note, type: 'triangle', detune: det, at: at,
-               dur: BAR * 1.05, gain: 0.020, attack: BAR * 0.3,
-               cutoff: fly ? 1600 : 1100 });
+               dur: BAR * 1.05, gain: 0.020, attack: BAR * 0.3, pad: true });
       });
     });
     /* bass: root on beat 1, soft fifth pickup late in the bar */
@@ -169,8 +170,7 @@
       for (var s = 0; s < 8; s++) {
         tone({ midi: chord.bass + 12 + (s % 2 ? 12 : 0),
                type: 'triangle', at: at + s * BEAT / 2,
-               dur: BEAT * 0.42, gain: 0.026, attack: 0.008,
-               cutoff: 900 });
+               dur: BEAT * 0.42, gain: 0.026, attack: 0.008, pad: true });
       }
     }
     stats.bars++;
@@ -178,7 +178,9 @@
 
   function scheduler() {
     if (!ctx || ctx.state !== 'running') return;
-    while (nextBarTime < ctx.currentTime + 0.9) {
+    if (padBus) padBus.frequency.setTargetAtTime(
+      flying() ? 1600 : 1100, ctx.currentTime, 0.8);
+    while (nextBarTime < ctx.currentTime + 1.8) {
       scheduleBar(barIndex, nextBarTime);
       nextBarTime += BAR;
       barIndex++;

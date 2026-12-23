@@ -310,9 +310,11 @@ function animateVisuals(now, dt){
                    Math.abs(Math.sin(t * 5)) * 0.07,
                    m.userData.baseZ + Math.cos(t * 0.55) * 0.35);
     m.rotation.y = Math.cos(t * 0.55) > 0 ? Math.PI / 2 : -Math.PI / 2;
-    m.traverse(function(o){
-      if (o.name === 'arm') o.rotation.x = Math.sin(t * 5) * 0.55;
-    });
+    if (!m.userData.arms){
+      m.userData.arms = [];
+      m.traverse(function(o){ if (o.name === 'arm') m.userData.arms.push(o); });
+    }
+    m.userData.arms.forEach(function(o){ o.rotation.x = Math.sin(t * 5) * 0.55; });
   });
   var testing = !!state.engines.testing;
   if (testFlame){

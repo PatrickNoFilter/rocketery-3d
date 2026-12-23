@@ -3,7 +3,20 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.5.0 — Moon landing + lunar base
+## Status: v0.5.1 — performance pass
+
+v0.5.1 (his report 2026-12-23: BGM lagging/unpleasant, game too
+heavy on the A33): measured 338 draw calls on a rich save, MSAA on,
+pixel ratio 1.5. Fixes: antialias off (MSAA is the priciest fill
+cost on Mali), adaptive pixel ratio (steps 1.5 -> 1.25 -> 1.0 if
+fps stays under 30), Moon scene hidden while on Earth (zero draw
+cost), crew arm lookup cached, minimap at 2 Hz. BGM: playback
+latency hint (bigger audio buffer, no crackle on frame hitches),
+shared pad filter instead of a biquad per note, longer scheduler
+lookahead. Headless software-GL fps improved earth 8->14, moon
+14->21 (relative only; A33 verdict owed).
+
+## v0.5.0 — Moon landing + lunar base
 
 v0.5.0 (guide Step 7; numbered 0.5.0 because 0.4.x shipped UI/BGM
 iterations): mission selector in Program > Launch (Orbit / Tanker /
