@@ -1,0 +1,1092 @@
+'use strict';
+/* Rocketery 3D v0.3.2 — buildings in Menu only, GitHub self-update check.
+   v0.3.1: empty start, idle human, tap-to-direct, Menu (Mission/Buildings).
+   24x24 tile map, angled fixed-direction camera, one mining truck loop,
+   resource HUD + minimap + build tabs, green/red placement preview.
+   Offline: models/icons/textures from assets.js, Three.js r128 bundled.
+   Mobile rules from research: shadows OFF, pixel ratio capped at 1.5,
+   InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
+
+var A = window.RocketeryAssets;
+var APP_VERSION = '0.3.2';
+var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
+var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
+var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
+var SAVE_KEY_V2 = 'rocketery3d-save-v2'; // sync-ready envelope, see below
+var DEVICE_KEY = 'rocketery3d-device';
+
+var RES = [
+  { id:'iron',     name:'Iron',     icon:A.icons.iron, color:0xb5651d, css:'#b5651d' },
+  { id:'copper',   name:'Copper',   icon:A.icons.copper, color:0xd97b3f, css:'#d97b3f' },
+  { id:'chromium', name:'Chromium', icon:A.icons.chromium, color:0xc9d2d8, css:'#9fb2bd' },
+  { id:'nickel',   name:'Nickel',   icon:A.icons.nickel, color:0x7fae7a, css:'#5d8f57' },
+  { id:'silica',   name:'Silica',   icon:A.icons.silica, color:0x9fd4e8, css:'#5aa7c7' },
+  { id:'gas',      name:'Nat. gas', icon:A.icons.gas, color:0xf2c14e, css:'#d9a521' }
+];
+var RES_BY_ID = {}; RES.forEach(function(r){ RES_BY_ID[r.id] = r; });
+
+var BUILDINGS = [
+  { id:'depot',    name:'Mining depot',      icon:A.icons.depot, cost:6,  w:2, h:2, color:0xb5651d,
+    unlocks:'Trucks, robot miners, more miners' },
+  { id:'lab',      name:'Science lab',       icon:A.icons.lab, cost:6,  w:2, h:2, color:0x4f83cc,
+    unlocks:'Scientist, engine research' },
+  { id:'workshop', name:'Engine workshop',   icon:A.icons.workshop, cost:8,  w:2, h:2, color:0xcc7a4f,
+    unlocks:'Engineer, engines' },
+  { id:'fuel',     name:'Fuel plant',        icon:A.icons.fuel, cost:6,  w:2, h:2, color:0x59a96a,
+    unlocks:'Methane + liquid oxygen' },
+  { id:'assembly', name:'Assembly building', icon:A.icons.assembly, cost:12, w:3, h:3, color:0x8a6fc9,
+    unlocks:'Rocket stacking' },
+  { id:'pad',      name:'Launch pad',        icon:A.icons.pad, cost:10, w:3, h:3, color:0xc94f4f,
+    unlocks:'Launch' }
+];
+var BLD_BY_ID = {}; BUILDINGS.forEach(function(b){ BLD_BY_ID[b.id] = b; });
+
+/* ---------- deterministic RNG so every player gets the same fair map --- */
+function mulberry32(a){ return function(){ a|=0; a = a + 0x6D2B79F5 | 0;
+  var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+var rng = mulberry32(20261223);
+
+/* ---------- state ---------- */
+function freshState(){
+  var s = { res:{}, buildings:[], minedIron:0, truckTarget:null,
+    staff:{ scientist:0, engineer:0 },
+    research:{ engineMk1:false, engineMk2:false, active:null },
+    engines:{ built:0, tested:0, building:null, testing:null },
+    fuel:{ methane:0, lox:0, producing:false, batchEndsAt:0 },
+    mining:{ miners:1, trucks:0, robots:[] },
+    rocket:{ status:'none', endsAt:0, totalMs:0 },
+    missions:{ launches:0, orbits:0, boosterLandings:0 },
+    company:'', rocketName:'' };
+  RES.forEach(function(r){ s.res[r.id] = 0; });
+  /* build from zero (his word 2026-12-23): no starting materials.
+     A human gathers by hand first; only then can buildings go up.
+     HQ is just the base camp / truck depot, not a free building. */
+  return s;
+}
+var state = freshState();
+/* Save envelope is sync-ready for the later Google cloud save (his word
+   2026-12-23: cloud sync needed, but build the game properly first).
+   Local stays primary/offline; the envelope carries version + revision +
+   savedAt + deviceId so a future Drive appDataFolder sync can detect
+   conflicts instead of silently overwriting progress. */
+var saveMeta = { version:2, revision:0, savedAt:0, deviceId:'unknown' };
+try {
+  saveMeta.deviceId = localStorage.getItem(DEVICE_KEY) || '';
+  if (!saveMeta.deviceId){
+    saveMeta.deviceId = 'dev-' + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem(DEVICE_KEY, saveMeta.deviceId);
+  }
+  var envelope = JSON.parse(localStorage.getItem(SAVE_KEY_V2) || 'null');
+  if (envelope && envelope.state && envelope.state.res &&
+      Array.isArray(envelope.state.buildings)){
+    state = envelope.state;
+    saveMeta.revision = envelope.revision || 0;
+    saveMeta.savedAt = envelope.savedAt || 0;
+  } else {
+    var legacy = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (legacy && legacy.res && Array.isArray(legacy.buildings)) state = legacy;
+  }
+} catch (e) { /* private mode etc: play unsaved */ }
+/* fill v0.2 fields into older saves without touching progress */
+(function ensureProgramFields(){
+  var d = freshState();
+  if (!state.mining){
+    /* pre-v0.2.2 saves already had a truck: don't regress their game */
+    state.mining = { miners:1,
+      trucks:(state.minedIron > 0 || state.buildings.length) ? 1 : 0,
+      robots:[] };
+  }
+  ['staff','research','engines','fuel','mining','rocket','missions'].forEach(function(k){
+    if (!state[k]) state[k] = d[k];
+    else Object.keys(d[k]).forEach(function(f){
+      if (state[k][f] === undefined) state[k][f] = d[k][f];
+    });
+  });
+  if (state.company === undefined) state.company = '';
+  if (state.rocketName === undefined) state.rocketName = '';
+})();
+function save(){
+  saveMeta.revision++;
+  saveMeta.savedAt = Date.now();
+  try {
+    localStorage.setItem(SAVE_KEY_V2, JSON.stringify({
+      version:saveMeta.version, revision:saveMeta.revision,
+      savedAt:saveMeta.savedAt, deviceId:saveMeta.deviceId, state:state
+    }));
+  } catch (e) {}
+}
+/* future cloud-sync surface: export/import the exact envelope */
+window.RocketerySave = {
+  exportEnvelope:function(){
+    return { version:saveMeta.version, revision:saveMeta.revision,
+             savedAt:saveMeta.savedAt, deviceId:saveMeta.deviceId,
+             state:JSON.parse(JSON.stringify(state)) };
+  },
+  meta:function(){ return saveMeta; }
+};
+
+/* ---------- grid helpers ---------- */
+function tileCenter(i){ return (i - (GRID - 1) / 2) * TILE; }
+function worldToTile(v){ return Math.floor(v / TILE + GRID / 2); }
+function inGrid(x, y){ return x >= 0 && y >= 0 && x < GRID && y < GRID; }
+var occupied = {};   // "x,y" -> kind string, for placement + pathfinding
+function key(x, y){ return x + ',' + y; }
+function markRect(x, y, w, h, kind){
+  for (var j = y; j < y + h; j++) for (var i = x; i < x + w; i++) occupied[key(i, j)] = kind;
+}
+function rectFree(x, y, w, h){
+  if (!inGrid(x, y) || !inGrid(x + w - 1, y + h - 1)) return false;
+  for (var j = y; j < y + h; j++) for (var i = x; i < x + w; i++)
+    if (occupied[key(i, j)]) return false;
+  return true;
+}
+
+/* ---------- deposits: two nodes per resource, iron close to base ------- */
+/* Anti-softlock: the near iron node is bottomless, so the player can
+   always earn iron for the next building. Others are rich but finite. */
+var DEPOSITS = [
+  { res:'iron',     x:8,  y:10, amount:Infinity },
+  { res:'iron',     x:17, y:6,  amount:300 },
+  { res:'copper',   x:5,  y:16, amount:240 },
+  { res:'copper',   x:19, y:15, amount:240 },
+  { res:'chromium', x:3,  y:5,  amount:180 },
+  { res:'chromium', x:20, y:20, amount:180 },
+  { res:'nickel',   x:6,  y:20, amount:180 },
+  { res:'nickel',   x:21, y:9,  amount:180 },
+  { res:'silica',   x:14, y:19, amount:200 },
+  { res:'silica',   x:4,  y:11, amount:200 },
+  { res:'gas',      x:18, y:12, amount:200 },
+  { res:'gas',      x:9,  y:3,  amount:200 }
+];
+DEPOSITS.forEach(function(d){ d.id = d.res + '@' + d.x + ',' + d.y; occupied[key(d.x, d.y)] = 'deposit'; });
+var HQ = { x:11, y:11, w:2, h:2 };
+markRect(HQ.x, HQ.y, HQ.w, HQ.h, 'hq');
+
+/* ---------- three.js scene ---------- */
+var container = document.getElementById('game');
+var renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'low-power' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5)); // cap: DPR 3 = 9x pixels
+renderer.shadowMap.enabled = false;                                  // guide: shadows off
+container.appendChild(renderer.domElement);
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87b7d9);
+scene.fog = new THREE.Fog(0x87b7d9, 90, 170);
+
+var camera = new THREE.PerspectiveCamera(46, 1, 0.1, 300);
+var camTarget = new THREE.Vector3(0, 0, 0);
+var camDist = 52;                       // zoom distance, pinch/wheel changes this
+var CAM_DIR = new THREE.Vector3(0, 0.78, 0.62).normalize(); // fixed angled direction
+function applyCamera(){
+  camera.position.copy(camTarget).addScaledVector(CAM_DIR, camDist);
+  camera.lookAt(camTarget);
+}
+function resize(){
+  var w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize); resize(); applyCamera();
+
+scene.add(new THREE.HemisphereLight(0xdff2ff, 0x5d7a4a, 0.95));
+var sun = new THREE.DirectionalLight(0xffffff, 0.75);
+sun.position.set(30, 50, 20); scene.add(sun);   // no shadow camera: cheap on phones
+
+function mat(color){ return new THREE.MeshLambertMaterial({ color:color }); }
+function box(w, h, d, color, x, y, z){
+  var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+  m.position.set(x || 0, y || 0, z || 0); return m;
+}
+
+/* ground + tile grid */
+var grassTex = A.texture('grass'); grassTex.repeat.set(GRID, GRID);
+var ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD),
+  new THREE.MeshLambertMaterial({ map:grassTex }));
+ground.rotation.x = -Math.PI / 2; scene.add(ground);
+var gridHelper = new THREE.GridHelper(WORLD, GRID, 0x54803f, 0x5f9147);
+gridHelper.position.y = 0.02; scene.add(gridHelper);
+var apron = new THREE.Mesh(new THREE.BoxGeometry(HQ.w * TILE + 1.2, 0.12, HQ.h * TILE + 1.2),
+  new THREE.MeshLambertMaterial({ map:A.texture('concrete') }));
+apron.position.set(tileCenter(HQ.x) + TILE / 2, 0.06, tileCenter(HQ.y) + TILE / 2);
+scene.add(apron);
+
+/* scenery: instanced parts (pine / leaf tree / rock / bush silhouettes
+   from assets.js) = 7 draw calls for all 150 scenery tiles */
+(function scatter(){
+  var spots = [];
+  var tries = 0;
+  while (spots.length < 150 && tries++ < 4000){
+    var x = Math.floor(rng() * GRID), y = Math.floor(rng() * GRID);
+    if (occupied[key(x, y)]) continue;
+    if (Math.abs(x - 11.5) < 3 && Math.abs(y - 11.5) < 3) continue; // keep base clearing
+    // keep every deposit reachable: no scenery on its four neighbour tiles
+    if (DEPOSITS.some(function(d){ return Math.abs(d.x - x) + Math.abs(d.y - y) <= 1; })) continue;
+    occupied[key(x, y)] = 'scenery';
+    spots.push({ x:x, y:y, s:0.75 + rng() * 0.6, r:rng() * Math.PI * 2 });
+  }
+  var pines = spots.slice(0, 70), leafs = spots.slice(70, 105),
+      rocks = spots.slice(105, 135), bushes = spots.slice(135);
+  function instanced(geo, color, list, place){
+    var im = new THREE.InstancedMesh(geo, A.material(color), list.length);
+    var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(),
+        v = new THREE.Vector3(), sc = new THREE.Vector3();
+    list.forEach(function(t, i){
+      e.set(0, t.r, 0); q.setFromEuler(e);
+      var p = place(t);
+      v.set(tileCenter(t.x) + (p.dx || 0) * t.s, p.y * t.s, tileCenter(t.y) + (p.dz || 0) * t.s);
+      sc.set(t.s, t.s * (p.sy || 1), t.s);
+      m4.compose(v, q, sc); im.setMatrixAt(i, m4);
+    });
+    scene.add(im);
+  }
+  var P = A.palette;
+  instanced(new THREE.CylinderGeometry(0.14, 0.22, 1.1, 5), P.trunk,
+    pines.concat(leafs), function(){ return { y:0.55 }; });
+  instanced(new THREE.ConeGeometry(1.0, 2.6, 7), P.pine, pines,
+    function(){ return { y:2.2 }; });
+  instanced(new THREE.ConeGeometry(0.55, 1.5, 7), P.leaf, pines,
+    function(){ return { y:3.4 }; });
+  instanced(new THREE.SphereGeometry(1.0, 9, 7), P.leaf, leafs,
+    function(){ return { y:2.1 }; });
+  instanced(new THREE.DodecahedronGeometry(0.65, 0), P.rock, rocks,
+    function(){ return { y:0.4, sy:0.75 }; });
+  instanced(new THREE.SphereGeometry(0.55, 9, 7), P.leaf, bushes,
+    function(){ return { y:0.45 }; });
+  instanced(new THREE.SphereGeometry(0.38, 9, 7), P.pine, bushes,
+    function(){ return { y:0.35, dx:0.45, dz:0.2 }; });
+})();
+
+/* deposit visuals from the asset library + label */
+DEPOSITS.forEach(function(d){
+  var r = RES_BY_ID[d.res];
+  var grp = A.make('dep_' + d.res);
+  var lab = A.labelSprite(r.name, r.css); lab.position.y = 3.1; grp.add(lab);
+  grp.position.set(tileCenter(d.x), 0, tileCenter(d.y));
+  scene.add(grp); d.group = grp;
+});
+
+/* Empty base camp (his word 2026-12-23: "at first make it empty building
+   first"): no prebuilt building at start — just an empty concrete pad
+   with corner posts and a flag as the drop-off point. The player builds
+   everything himself. */
+(function buildEmptyBase(){
+  var grp = new THREE.Group();
+  var cx = tileCenter(HQ.x) + TILE / 2, cz = tileCenter(HQ.y) + TILE / 2;
+  var half = HQ.w * TILE / 2;
+  [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(function(c){
+    grp.add(box(0.18, 1.1, 0.18, 0x8a6a45, c[0] * half, 0.55, c[1] * half));
+  });
+  var pole = box(0.09, 2.6, 0.09, 0x6b4f30, -half, 1.3, -half); grp.add(pole);
+  var flag = box(0.95, 0.55, 0.05, 0xc94f4f, -half + 0.5, 2.25, -half); grp.add(flag);
+  var crate = box(0.7, 0.7, 0.7, 0xb08954, half - 0.5, 0.35, half - 0.5); grp.add(crate);
+  var lab = A.labelSprite('Base camp', '#123a52'); lab.position.y = 3.4; grp.add(lab);
+  grp.position.set(cx, 0, cz);
+  scene.add(grp);
+})();
+
+/* buildings from the asset library (merged by colour, ghost = preview) */
+function buildingMesh(def, ghost){
+  return A.make(def.id, { ghost: !!ghost });
+}
+function placeBuildingMesh(b){
+  var def = BLD_BY_ID[b.type];
+  var mesh = buildingMesh(def, false);
+  mesh.position.set(tileCenter(b.x) + (def.w - 1) * TILE / 2, 0,
+                    tileCenter(b.y) + (def.h - 1) * TILE / 2);
+  scene.add(mesh); b.mesh = mesh;
+}
+state.buildings.forEach(function(b){
+  markRect(b.x, b.y, BLD_BY_ID[b.type].w, BLD_BY_ID[b.type].h, 'building');
+  placeBuildingMesh(b);
+});
+
+/* ---------- gatherers: human by hand -> trucks -> robot miners ----------
+   Progression (his word 2026-12-23): at first a human gathers by hand.
+   The Mining depot unlocks trucks (fast, carry 5) and robot miners
+   (stationary drills at a deposit). BFS pathfinding on the tile grid. */
+var AGENT_KINDS = {
+  miner: { asset:'miner', speed:4.0, carry:3, loadTime:2.2, unloadTime:0.8, scale:0.95 },
+  truck: { asset:'truck', speed:5.2, carry:5, loadTime:2.2, unloadTime:1.0, scale:1 }
+};
+var agents = [];
+var currentTarget = null;
+/* destination marker shown where the player tapped (tap-to-direct) */
+var destMarker = new THREE.Group();
+var destRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.78, 32),
+  new THREE.MeshBasicMaterial({ color:0xffb300, side:THREE.DoubleSide, depthWrite:false }));
+destRing.rotation.x = -Math.PI / 2; destRing.position.y = 0.07;
+var destPole = box(0.07, 1.5, 0.07, 0xffb300, 0, 0.75, 0);
+var destFlag = box(0.62, 0.36, 0.04, 0xffb300, 0.33, 1.3, 0);
+destMarker.add(destRing); destMarker.add(destPole); destMarker.add(destFlag);
+destMarker.visible = false;
+scene.add(destMarker);
+function showDestMarker(wx, wz){
+  destMarker.position.set(wx, 0, wz); destMarker.visible = true;
+}
+function leadMiner(){
+  return agents.filter(function(a){ return a.kind === 'miner'; })[0] || null;
+}
+/* Tap ground: send the lead human walking to that exact point, then idle
+   there until directed again. Redirects him mid-task; cargo is kept. */
+function directMinerTo(wx, wz){
+  var a = leadMiner();
+  if (!a) return false;
+  var tx = clamp(worldToTile(wx), 0, GRID - 1);
+  var ty = clamp(worldToTile(wz), 0, GRID - 1);
+  var path = null;
+  if (!occupied[key(tx, ty)]) path = bfsPath(a.tile.x, a.tile.y,
+    function(x, y){ return x === tx && y === ty; });
+  if (!path) path = bfsPath(a.tile.x, a.tile.y, adjacentGoal(tx, ty));
+  if (!path){ toast('Cannot walk there'); return false; }
+  path = path.slice();
+  path.push({ x:tx, y:ty, wx:clamp(wx, -WORLD / 2 + 0.5, WORLD / 2 - 0.5),
+              wz:clamp(wz, -WORLD / 2 + 0.5, WORLD / 2 - 0.5) });
+  a.path = path; a.pathI = 1; a.mode = 'toPoint'; a.stopAfterUnload = false;
+  a.group.position.y = 0;
+  if (a.pick) a.pick.rotation.x = 0;
+  showDestMarker(path[path.length - 1].wx, path[path.length - 1].wz);
+  return true;
+}
+/* Tap base camp: walk home, unload any cargo, then idle. */
+function directMinerHome(){
+  var a = leadMiner();
+  if (!a) return false;
+  var path = bfsPath(a.tile.x, a.tile.y, hqGoal);
+  if (!path) return false;
+  a.path = path; a.pathI = 1; a.mode = 'toBase'; a.stopAfterUnload = true;
+  showDestMarker(tileCenter(HQ.x) + TILE / 2, tileCenter(HQ.y) + TILE / 2);
+  return true;
+}
+var SPAWN_TILES = [{x:10,y:11},{x:10,y:12},{x:13,y:11},{x:13,y:12},
+                   {x:11,y:10},{x:12,y:10},{x:11,y:13},{x:12,y:13}];
+
+function spawnAgent(kind){
+  var cfg = AGENT_KINDS[kind];
+  var tile = SPAWN_TILES[agents.length % SPAWN_TILES.length];
+  var a = {
+    kind:kind, cfg:cfg, tile:{ x:tile.x, y:tile.y }, path:[], pathI:0,
+    mode:'idle', timer:0, cargo:0, cargoRes:null, target:null,
+    heading:0, phase:Math.random() * 6
+  };
+  a.group = A.make(cfg.asset);
+  a.group.scale.setScalar(cfg.scale);
+  a.loadMesh = a.group.getObjectByName('load');
+  a.beacon = a.group.getObjectByName('beacon');
+  a.pick = a.group.getObjectByName('pick');
+  a.arms = []; a.wheels = [];
+  a.group.traverse(function(o){
+    if (o.name === 'arm') a.arms.push(o);
+    if (o.name === 'wheel') a.wheels.push(o);
+  });
+  a.group.position.set(tileCenter(tile.x), 0, tileCenter(tile.y));
+  scene.add(a.group);
+  agents.push(a);
+  if (currentTarget) routeAgent(a, currentTarget);
+  return a;
+}
+function syncAgents(){
+  var want = { miner:state.mining.miners, truck:state.mining.trucks };
+  Object.keys(want).forEach(function(kind){
+    var have = agents.filter(function(a){ return a.kind === kind; });
+    while (have.length < want[kind]){ have.push(spawnAgent(kind)); }
+    while (have.length > want[kind]){
+      var extra = have.pop();
+      scene.remove(extra.group);
+      agents.splice(agents.indexOf(extra), 1);
+    }
+  });
+}
+function routeAgent(a, deposit){
+  var path = bfsPath(a.tile.x, a.tile.y, adjacentGoal(deposit.x, deposit.y));
+  if (!path){ a.mode = 'idle'; return false; }
+  a.target = deposit; a.path = path; a.pathI = 1; a.mode = 'toDeposit';
+  return true;
+}
+function sendGatherers(deposit, quiet){
+  if (!deposit || deposit.amount <= 0){ toast('That deposit is depleted'); return; }
+  currentTarget = deposit;
+  state.truckTarget = deposit.id; save();
+  agents.forEach(function(a){
+    a.stopAfterUnload = false;
+    if (a.mode === 'toBase' || a.mode === 'unloading') a.target = deposit;
+    else if (a.cargo > 0){
+      var p = bfsPath(a.tile.x, a.tile.y, hqGoal);
+      if (p){ a.path = p; a.pathI = 1; a.mode = 'toBase'; a.target = deposit; }
+      else routeAgent(a, deposit);
+    }
+    else routeAgent(a, deposit);
+  });
+  destMarker.visible = false;
+  if (!quiet) toast(A.icons.miner + ' Gatherers → ' + RES_BY_ID[deposit.res].name);
+  refreshPanel();
+}
+function agentArrived(a){
+  if (a.mode === 'toDeposit'){ a.mode = 'loading'; a.timer = a.cfg.loadTime; }
+  else if (a.mode === 'toBase'){ a.mode = 'unloading'; a.timer = a.cfg.unloadTime; }
+  else if (a.mode === 'toPoint'){
+    a.mode = 'idle';                       // wait there for the next order
+    if (a === leadMiner()) destMarker.visible = false;
+  }
+}
+function updateAgent(a, dt, now){
+  if (a.beacon) a.beacon.visible = (now % 900) < 550;
+  if (a.mode === 'loading' || a.mode === 'unloading'){
+    if (a.kind === 'miner' && a.mode === 'loading'){
+      var swing = Math.sin(now / 130 + a.phase);
+      if (a.pick) a.pick.rotation.x = swing * 0.85;
+      a.arms.forEach(function(arm){ arm.rotation.x = swing * 0.7; });
+      a.group.position.y = Math.abs(Math.sin(now / 130 + a.phase)) * 0.06;
+    }
+    a.timer -= dt;
+    if (a.timer > 0) return;
+    a.group.position.y = 0;
+    if (a.pick) a.pick.rotation.x = 0;
+    if (a.mode === 'loading'){
+      var take = Math.min(a.cfg.carry, a.target.amount);
+      if (a.target.amount !== Infinity) a.target.amount -= take;
+      a.cargo = take; a.cargoRes = a.target.res;
+      if (a.loadMesh){
+        a.loadMesh.material = mat(RES_BY_ID[a.cargoRes].color);
+        a.loadMesh.visible = take > 0;
+      }
+      var path = bfsPath(a.tile.x, a.tile.y, hqGoal);
+      a.path = path || [a.tile]; a.pathI = 1; a.mode = 'toBase';
+    } else {
+      if (a.cargo > 0){
+        state.res[a.cargoRes] += a.cargo;
+        if (a.cargoRes === 'iron') state.minedIron += a.cargo;
+        a.cargo = 0;
+        if (a.loadMesh) a.loadMesh.visible = false;
+        save(); refreshHUD(); refreshBuildCards(); refreshObjectives();
+      }
+      if (a.stopAfterUnload){ a.stopAfterUnload = false; a.mode = 'idle';
+        if (a === leadMiner()) destMarker.visible = false; }
+      else {
+        var next = currentTarget || a.target;
+        if (next && next.amount > 0) routeAgent(a, next);  // mining loop until redirected
+        else { a.mode = 'idle'; toast('Deposit depleted — tap another one'); }
+      }
+    }
+    return;
+  }
+  if (a.mode === 'idle'){
+    if (a.kind === 'miner'){               // idle: gentle breathing sway, no walking
+      var it = now / 600 + a.phase;
+      a.group.position.y = Math.sin(it) * 0.03;
+      a.arms.forEach(function(arm, i){ arm.rotation.x = Math.sin(it + i * Math.PI) * 0.12; });
+    }
+    return;
+  }
+  if (a.mode !== 'toDeposit' && a.mode !== 'toBase' && a.mode !== 'toPoint') return;
+  if (a.pathI >= a.path.length){ agentArrived(a); return; }
+  var wp = a.path[a.pathI];
+  var tx = wp.wx !== undefined ? wp.wx : tileCenter(wp.x);
+  var tz = wp.wz !== undefined ? wp.wz : tileCenter(wp.y);
+  var dx = tx - a.group.position.x, dz = tz - a.group.position.z;
+  var dist = Math.hypot(dx, dz), step = a.cfg.speed * dt;
+  if (dist <= step){
+    a.group.position.x = tx; a.group.position.z = tz;
+    a.tile = { x:wp.x, y:wp.y }; a.pathI++;
+    if (a.pathI >= a.path.length) agentArrived(a);
+  } else {
+    a.group.position.x += dx / dist * step;
+    a.group.position.z += dz / dist * step;
+    var want = Math.atan2(dx, dz);
+    var diff = want - a.heading;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    a.heading += diff * Math.min(1, dt * 8);
+    a.group.rotation.y = a.heading;
+    a.wheels.forEach(function(w){ w.rotation.x += dt * 9; });
+    if (a.kind === 'miner'){
+      var t = now / 110 + a.phase;
+      a.group.position.y = Math.abs(Math.sin(t)) * 0.09;
+      a.arms.forEach(function(arm, i){ arm.rotation.x = Math.sin(t + i * Math.PI) * 0.55; });
+    }
+  }
+}
+
+/* robot miners: stationary drills, +1 resource every 3.5 s */
+var robotsGroup = new THREE.Group(); scene.add(robotsGroup);
+var robotUnits = [];
+function syncRobots(){
+  while (robotsGroup.children.length) robotsGroup.remove(robotsGroup.children[0]);
+  robotUnits = [];
+  state.mining.robots.forEach(function(depId){
+    var dep = DEPOSITS.filter(function(d){ return d.id === depId; })[0];
+    if (!dep) return;
+    var m = A.make('robot');
+    m.position.set(tileCenter(dep.x) + 1.05, 0, tileCenter(dep.y) + 1.05);
+    m.rotation.y = Math.atan2(-1.05, -1.05);
+    robotsGroup.add(m);
+    robotUnits.push({ dep:dep, mesh:m, timer:Math.random() * 2,
+                      arm:m.getObjectByName('arm'),
+                      beacon:m.getObjectByName('beacon') });
+  });
+}
+function updateRobots(dt, now){
+  robotUnits.forEach(function(r){
+    if (r.beacon) r.beacon.visible = (now % 900) < 550;
+    if (r.arm) r.arm.position.y = 1.25 + Math.sin(now / 90) * 0.07;
+    r.timer -= dt;
+    if (r.timer > 0) return;
+    r.timer = 3.5;
+    if (r.dep.amount <= 0) return;
+    if (r.dep.amount !== Infinity) r.dep.amount -= 1;
+    state.res[r.dep.res] += 1;
+    if (r.dep.res === 'iron') state.minedIron += 1;
+    save(); refreshHUD(); refreshBuildCards(); refreshObjectives();
+  });
+}
+window.MiningSync = function(){ syncAgents(); syncRobots(); };
+window.currentDeposit = function(){ return currentTarget; };
+
+
+function bfsPath(sx, sy, isGoal){
+  if (isGoal(sx, sy)) return [{ x:sx, y:sy }];
+  var prev = {}, seen = {}, q = [{ x:sx, y:sy }];
+  seen[key(sx, sy)] = true;
+  while (q.length){
+    var cur = q.shift();
+    var dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    for (var i = 0; i < 4; i++){
+      var nx = cur.x + dirs[i][0], ny = cur.y + dirs[i][1];
+      if (!inGrid(nx, ny) || seen[key(nx, ny)]) continue;
+      var goal = isGoal(nx, ny);
+      if (!goal && occupied[key(nx, ny)] && occupied[key(nx, ny)] !== 'scenery') continue;
+      if (!goal && occupied[key(nx, ny)] === 'scenery') continue; // don't drive through trees
+      seen[key(nx, ny)] = true; prev[key(nx, ny)] = cur;
+      if (goal){
+        var path = [{ x:nx, y:ny }], p = cur;
+        while (p){ path.unshift(p); p = prev[key(p.x, p.y)]; }
+        return path;
+      }
+      q.push({ x:nx, y:ny });
+    }
+  }
+  return null;
+}
+function adjacentGoal(tx, ty){
+  return function(x, y){ return Math.abs(x - tx) + Math.abs(y - ty) === 1 && !occupied[key(x, y)]; };
+}
+function hqGoal(x, y){  // any free tile touching the 2x2 HQ
+  if (occupied[key(x, y)]) return false;
+  for (var j = HQ.y; j < HQ.y + HQ.h; j++)
+    for (var i = HQ.x; i < HQ.x + HQ.w; i++)
+      if (Math.abs(x - i) + Math.abs(y - j) === 1) return true;
+  return false;
+}
+
+/* ---------- HUD, objectives, build cards, minimap ---------- */
+var topbar = document.getElementById('topbar');
+function refreshHUD(){
+  var html = '<span class="chip" id="title">Rocketery 3D v' + APP_VERSION + '</span>';
+  RES.forEach(function(r){
+    html += '<span class="chip">' + r.icon + ' ' + r.name + ' <b>' + state.res[r.id] + '</b></span>';
+  });
+  html += '<span class="chip">' + A.icons.methane + ' Methane <b>' + Math.floor(state.fuel.methane) + '</b></span>';
+  html += '<span class="chip">' + A.icons.lox + ' LOX <b>' + Math.floor(state.fuel.lox) + '</b></span>';
+  html += '<span class="chip" id="fpsChip">– fps</span>';
+  topbar.innerHTML = html;
+}
+var OBJECTIVES = [
+  { text:'Tap the ground to move your miner; tap an iron deposit to mine by hand (gather 6 iron)', done:function(){ return state.minedIron >= 6; } },
+  { text:'Build a Mining depot (6 iron)', done:function(){ return hasBuilding('depot'); } },
+  { text:'Build a mining truck (Program, 8 iron)', done:function(){ return state.mining.trucks >= 1; } },
+  { text:'Build a Science lab (6 iron)', done:function(){ return hasBuilding('lab'); } },
+  { text:'Hire a scientist (Program)', done:function(){ return state.staff.scientist >= 1; } },
+  { text:'Research Engine Mk1 (copper + silica)', done:function(){ return state.research.engineMk1; } },
+  { text:'Build an Engine workshop (8 iron)', done:function(){ return hasBuilding('workshop'); } },
+  { text:'Hire an engineer (Program)', done:function(){ return state.staff.engineer >= 1; } },
+  { text:'Build an engine (iron + nickel + chromium)', done:function(){ return state.engines.built >= 1; } },
+  { text:'Test-fire an engine', done:function(){ return state.engines.tested >= 1; } },
+  { text:'Build a Fuel plant (6 iron)', done:function(){ return hasBuilding('fuel'); } },
+  { text:'Produce methane + LOX (needs natural gas)', done:function(){ return state.fuel.methane >= 10 && state.fuel.lox >= 10; } },
+  { text:'Deploy a robot miner (Program)', done:function(){ return state.mining.robots.length >= 1; } },
+  { text:'Name your company and rocket (Program)', done:function(){ return !!state.company && !!state.rocketName; } },
+  { text:'Build the Assembly building (12 iron)', done:function(){ return hasBuilding('assembly'); } },
+  { text:'Build the Launch pad (10 iron)', done:function(){ return hasBuilding('pad'); } },
+  { text:'Stack the rocket (Program: 2 tested engines + structure)', done:function(){ return state.rocket.status !== 'none' || state.missions.launches > 0; } },
+  { text:'Roll out + fuel the rocket (30 methane + 100 LOX)', done:function(){ return ['ready','launched'].indexOf(state.rocket.status) >= 0 || state.missions.launches > 0; } },
+  { text:'Launch! Fly the gravity turn (tilt gradually)', done:function(){ return state.missions.launches >= 1; } },
+  { text:'Reach orbit (ship insertion succeeds)', done:function(){ return state.missions.orbits >= 1; } },
+  { text:'Land the booster upright on the pad', done:function(){ return state.missions.boosterLandings >= 1; } }
+];
+function hasBuilding(id){ return state.buildings.some(function(b){ return b.type === id; }); }
+function refreshObjectives(){
+  var doneCount = OBJECTIVES.filter(function(o){ return o.done(); }).length;
+  var current = OBJECTIVES.filter(function(o){ return !o.done(); })[0];
+  var pill = document.getElementById('currentMission');
+  if (pill) pill.innerHTML = current
+    ? '🎯 ' + current.text + ' <span style="color:#37617c">(' + doneCount + '/' + OBJECTIVES.length + ')</span>'
+    : '🏆 All missions complete!';
+  var list = document.getElementById('missionList');
+  if (!list) return;
+  var seenCurrent = false;
+  list.innerHTML = '<div class="done" style="padding:2px 8px">☑ ' + doneCount + ' / ' +
+    OBJECTIVES.length + ' complete</div>' + OBJECTIVES.map(function(o){
+      if (o.done()) return '<div class="done" style="padding:2px 8px">☑ ' + o.text + '</div>';
+      if (!seenCurrent){ seenCurrent = true;
+        return '<div class="current">▶ ' + o.text + '</div>'; }
+      return '<div class="todo">☐ ' + o.text + '</div>';
+    }).join('');
+}
+var placing = null;   // { def, x, y, valid, ghost }
+function makeBuildCard(def, inMenu){
+    var card = document.createElement('button');
+    card.className = 'card' + (placing && placing.def.id === def.id ? ' sel' : '') +
+                     (state.res.iron < def.cost ? ' cant' : '');
+    card.innerHTML = '<div class="ic">' + def.icon + '</div><div class="nm">' + def.name + '</div>' +
+      '<div class="cost">' + A.icons.iron + ' ' + def.cost + ' iron · ' + def.w + '×' + def.h + '</div>' +
+      '<div class="un">' + def.unlocks + '</div>' +
+      (state.res.iron < def.cost
+        ? '<div class="un" style="color:#c94f4f;font-weight:700">Gather ' +
+          (def.cost - Math.floor(state.res.iron)) + ' more iron first</div>' : '');
+    card.addEventListener('click', function(){
+      if (inMenu) closeMenu();
+      startPlacing(def);
+    });
+    return card;
+}
+function refreshBuildCards(){
+  var menuB = document.getElementById('menuBuildings');
+  if (menuB){
+    menuB.innerHTML = '';
+    BUILDINGS.forEach(function(def){ menuB.appendChild(makeBuildCard(def, true)); });
+  }
+}
+document.getElementById('menuResetBtn').addEventListener('click', function(){
+  if (confirm('Reset Rocketery 3D save and start over?')){
+    try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY_V2); } catch (e) {}
+    location.reload();
+  }
+});
+document.getElementById('menuProgramBtn').addEventListener('click', function(){
+  closeMenu();
+  document.getElementById('programBtn').click();
+});
+/* ---------- Menu: Mission + Buildings sub-tabs ---------- */
+var menuEl = document.getElementById('menu');
+function openMenu(tab){
+  refreshObjectives(); refreshBuildCards();
+  menuEl.style.display = 'block';
+  document.getElementById('menuBtn').style.display = 'none';
+  showMenuTab(tab || 'mission');
+}
+function closeMenu(){
+  menuEl.style.display = 'none';
+  document.getElementById('menuBtn').style.display = 'block';
+}
+function showMenuTab(tab){
+  document.getElementById('tabMission').className = tab === 'mission' ? 'sel' : '';
+  document.getElementById('tabBuildings').className = tab === 'buildings' ? 'sel' : '';
+  document.getElementById('tabUpdate').className = tab === 'update' ? 'sel' : '';
+  document.getElementById('missionList').style.display = tab === 'mission' ? 'block' : 'none';
+  document.getElementById('menuBuildings').style.display = tab === 'buildings' ? 'grid' : 'none';
+  document.getElementById('menuUpdate').style.display = tab === 'update' ? 'block' : 'none';
+}
+document.getElementById('menuBtn').addEventListener('click', function(){ openMenu('mission'); });
+document.getElementById('menuClose').addEventListener('click', closeMenu);
+document.getElementById('tabMission').addEventListener('click', function(){ showMenuTab('mission'); });
+document.getElementById('tabBuildings').addEventListener('click', function(){ showMenuTab('buildings'); });
+document.getElementById('tabUpdate').addEventListener('click', function(){ showMenuTab('update'); });
+
+/* ---------- self-update: GitHub releases/latest (same pattern as his
+   Katolik / Basa Jawa apps). Startup check is silent unless a newer
+   version exists and was not dismissed; Menu > Update checks manually.
+   "Update now" hands the APK URL to the browser / external handler. --- */
+var updateInfo = null;   // { version, apkUrl, pageUrl } when newer found
+function cmpVersion(a, b){
+  var pa = a.split('.').map(Number), pb = b.split('.').map(Number);
+  for (var i = 0; i < 3; i++){
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
+function checkForUpdate(){
+  return fetch('https://api.github.com/repos/' + UPDATE_REPO + '/releases/latest',
+               { headers: { 'Accept': 'application/vnd.github+json' } })
+    .then(function(r){
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function(rel){
+      var latest = String(rel.tag_name || '').replace(/^v/, '');
+      var apk = (rel.assets || []).filter(function(a){
+        return /\.apk$/i.test(a.name || '');
+      })[0];
+      updateInfo = {
+        version: latest,
+        apkUrl: apk ? apk.browser_download_url : rel.html_url,
+        pageUrl: rel.html_url
+      };
+      return updateInfo;
+    });
+}
+function openUpdateDownload(){
+  if (!updateInfo) return;
+  var url = updateInfo.apkUrl || updateInfo.pageUrl;
+  var w = window.open(url, '_blank');
+  if (!w) location.href = url;   // WebView: MainActivity sends http(s) external
+}
+function showUpdateBanner(){
+  if (!updateInfo) return;
+  document.getElementById('updBannerTitle').textContent =
+    '🚀 Update available: v' + updateInfo.version;
+  document.getElementById('updBannerText').textContent =
+    'You are on v' + APP_VERSION + '. Download the new APK and install it ' +
+    'over this version — your save stays.';
+  document.getElementById('updateBanner').style.display = 'block';
+}
+function hideUpdateBanner(){
+  document.getElementById('updateBanner').style.display = 'none';
+}
+document.getElementById('updBannerNow').addEventListener('click', function(){
+  hideUpdateBanner(); openUpdateDownload();
+});
+document.getElementById('updBannerLater').addEventListener('click', function(){
+  hideUpdateBanner();
+  if (updateInfo){
+    try { localStorage.setItem('rocketery3d-dismissed-update', updateInfo.version); }
+    catch (e) {}
+  }
+});
+document.getElementById('updCurVer').textContent = 'v' + APP_VERSION;
+document.getElementById('updNowBtn').addEventListener('click', openUpdateDownload);
+document.getElementById('updCheckBtn').addEventListener('click', function(){
+  var status = document.getElementById('updStatus');
+  var checkBtn = document.getElementById('updCheckBtn');
+  var nowBtn = document.getElementById('updNowBtn');
+  checkBtn.disabled = true;
+  nowBtn.style.display = 'none';
+  status.className = 'status';
+  status.innerHTML = '<span class="spinner"></span>Checking GitHub for the latest release…';
+  checkForUpdate().then(function(info){
+    checkBtn.disabled = false;
+    if (cmpVersion(info.version, APP_VERSION) > 0){
+      status.className = 'status new';
+      status.textContent = '🎉 New version v' + info.version + ' is available ' +
+        '(you have v' + APP_VERSION + ').';
+      nowBtn.style.display = 'block';
+    } else {
+      status.className = 'status ok';
+      status.textContent = '✅ You are up to date (v' + APP_VERSION + ').';
+    }
+  }).catch(function(){
+    checkBtn.disabled = false;
+    status.className = 'status err';
+    status.textContent = '⚠️ Could not check — no connection or GitHub unreachable. ' +
+      'The game works fully offline; try again later.';
+  });
+});
+setTimeout(function(){   // quiet startup check; only speaks if newer + not dismissed
+  checkForUpdate().then(function(info){
+    var dismissed = null;
+    try { dismissed = localStorage.getItem('rocketery3d-dismissed-update'); } catch (e) {}
+    if (cmpVersion(info.version, APP_VERSION) > 0 && dismissed !== info.version)
+      showUpdateBanner();
+  }).catch(function(){ /* offline: stay silent */ });
+}, 3000);
+
+var toastTimer = null;
+function toast(msg){
+  var el = document.getElementById('toast');
+  el.innerHTML = msg; el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function(){ el.style.display = 'none'; }, 2600);
+}
+
+var minimap = document.getElementById('minimap').getContext('2d');
+function drawMinimap(){
+  var S = 104, cell = S / GRID;
+  minimap.fillStyle = '#77a95c'; minimap.fillRect(0, 0, S, S);
+  DEPOSITS.forEach(function(d){
+    minimap.fillStyle = RES_BY_ID[d.res].css;
+    minimap.fillRect(d.x * cell, d.y * cell, cell, cell);
+  });
+  minimap.fillStyle = '#123a52';
+  minimap.fillRect(HQ.x * cell, HQ.y * cell, HQ.w * cell, HQ.h * cell);
+  state.buildings.forEach(function(b){
+    var def = BLD_BY_ID[b.type];
+    minimap.fillStyle = '#' + def.color.toString(16).padStart(6, '0');
+    minimap.fillRect(b.x * cell, b.y * cell, def.w * cell, def.h * cell);
+  });
+  minimap.fillStyle = '#ffb300';
+  minimap.beginPath();
+  agents.forEach(function(a){
+    minimap.beginPath();
+    minimap.arc((a.tile.x + 0.5) * cell, (a.tile.y + 0.5) * cell, 3, 0, Math.PI * 2);
+    minimap.fill();
+  });
+  minimap.fill();
+  var vx = (camTarget.x / TILE + GRID / 2) * cell, vy = (camTarget.z / TILE + GRID / 2) * cell;
+  minimap.strokeStyle = 'rgba(255,255,255,0.9)'; minimap.lineWidth = 1.5;
+  minimap.strokeRect(vx - 13, vy - 13, 26, 26);
+}
+
+/* ---------- placement: green preview on free tiles, red on blocked ---- */
+var placeBar = document.getElementById('placeBar');
+var placeMsg = document.getElementById('placeMsg');
+var placeOk = document.getElementById('placeOk');
+var previewBox = null;
+function startPlacing(def){
+  cancelPlacing();
+  if (state.res.iron < def.cost){
+    toast('Need ' + def.cost + ' iron — gather more first');
+  }
+  placing = { def:def, x:9, y:9, valid:false, ghost:buildingMesh(def, true) };
+  scene.add(placing.ghost);
+  previewBox = new THREE.Mesh(
+    new THREE.BoxGeometry(def.w * TILE, 0.14, def.h * TILE),
+    new THREE.MeshBasicMaterial({ color:0x2ecc71, transparent:true, opacity:0.45, depthWrite:false }));
+  scene.add(previewBox);
+  placeBar.style.display = 'flex';
+  movePreview(9, 9);
+  refreshBuildCards();
+}
+function movePreview(x, y){
+  if (!placing) return;
+  var def = placing.def;
+  placing.x = Math.max(0, Math.min(GRID - def.w, x));
+  placing.y = Math.max(0, Math.min(GRID - def.h, y));
+  placing.valid = rectFree(placing.x, placing.y, def.w, def.h) && state.res.iron >= def.cost;
+  var cx = tileCenter(placing.x) + (def.w - 1) * TILE / 2;
+  var cz = tileCenter(placing.y) + (def.h - 1) * TILE / 2;
+  placing.ghost.position.set(cx, 0, cz);
+  previewBox.position.set(cx, 0.08, cz);
+  previewBox.material.color.setHex(placing.valid ? 0x2ecc71 : 0xe74c3c);
+  placeMsg.textContent = def.icon + ' ' + def.name + ' — ' +
+    (state.res.iron < def.cost ? 'need ' + def.cost + ' iron'
+     : placing.valid ? 'tap Place to build' : 'blocked tile');
+  placeOk.disabled = !placing.valid;
+}
+function cancelPlacing(){
+  if (placing){ scene.remove(placing.ghost); placing = null; }
+  if (previewBox){ scene.remove(previewBox); previewBox = null; }
+  placeBar.style.display = 'none';
+}
+placeOk.addEventListener('click', function(){
+  if (!placing || !placing.valid) return;
+  var def = placing.def;
+  state.res.iron -= def.cost;
+  var b = { type:def.id, x:placing.x, y:placing.y };
+  state.buildings.push(b);
+  markRect(b.x, b.y, def.w, def.h, 'building');
+  placeBuildingMesh(b);
+  cancelPlacing(); save();
+  agents.forEach(function(a){
+    if (a.mode === 'toDeposit' && a.target) routeAgent(a, a.target);
+    if (a.mode === 'toBase'){
+      var p = bfsPath(a.tile.x, a.tile.y, hqGoal);
+      if (p){ a.path = p; a.pathI = 1; }
+    }
+  });
+  refreshHUD(); refreshBuildCards(); refreshObjectives();
+  if (window.ProgramSync) window.ProgramSync();
+  toast(def.icon + ' ' + def.name + ' built — unlocks: ' + def.unlocks);
+  if (OBJECTIVES.every(function(o){ return o.done(); }))
+    toast('🏆 Base complete! Next milestone: stacking & launch');
+});
+document.getElementById('placeCancel').addEventListener('click', function(){
+  cancelPlacing(); refreshBuildCards();
+});
+
+/* ---------- selection panel ---------- */
+var panel = document.getElementById('panel');
+var selected = null;   // { kind:'deposit'|'building'|'hq', ref }
+var ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.4, 32),
+  new THREE.MeshBasicMaterial({ color:0xffb300, side:THREE.DoubleSide, depthWrite:false }));
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.06; ring.visible = false;
+scene.add(ring);
+function selectTile(tx, ty){
+  selected = null; ring.visible = false;
+  var dep = DEPOSITS.filter(function(d){ return d.x === tx && d.y === ty; })[0];
+  if (dep) selected = { kind:'deposit', ref:dep };
+  else if (tx >= HQ.x && tx < HQ.x + HQ.w && ty >= HQ.y && ty < HQ.y + HQ.h)
+    selected = { kind:'hq', ref:HQ };
+  else {
+    var b = state.buildings.filter(function(bb){
+      var def = BLD_BY_ID[bb.type];
+      return tx >= bb.x && tx < bb.x + def.w && ty >= bb.y && ty < bb.y + def.h;
+    })[0];
+    if (b) selected = { kind:'building', ref:b };
+  }
+  if (selected){
+    ring.position.x = tileCenter(tx); ring.position.z = tileCenter(ty);
+    ring.visible = true;
+  }
+  refreshPanel();
+}
+function refreshPanel(){
+  if (!selected){ panel.style.display = 'none'; return; }
+  panel.style.display = 'block';
+  if (selected.kind === 'deposit'){
+    var d = selected.ref, r = RES_BY_ID[d.res];
+    var amt = d.amount === Infinity ? 'bottomless (anti-softlock)' : Math.floor(d.amount) + ' left';
+    var active = currentTarget === d;
+    panel.innerHTML = '<h3>' + r.icon + ' ' + r.name + ' deposit</h3>' +
+      '<p>' + amt + ' · miner carries 3, truck 5 per trip' +
+      (state.mining.robots.indexOf(d.id) >= 0 ? ' · <b>robot miner drilling here</b>' : '') +
+      (active ? ' · <b>gatherers working this deposit</b>' : '') + '</p>' +
+      '<button class="btn" id="sendBtn"' + (d.amount <= 0 ? ' disabled' : '') + '>Send gatherers</button> ' +
+      '<button class="btn ghost" id="closeBtn">Close</button>';
+    document.getElementById('sendBtn').addEventListener('click', function(){ sendGatherers(d); });
+  } else if (selected.kind === 'hq'){
+    panel.innerHTML = '<h3>⛺ Base camp (empty)</h3><p>Empty plot — miners and trucks unload here. ' +
+      'Nothing is prebuilt: gather iron by hand, then build everything yourself.</p>' +
+      '<button class="btn" id="homeBtn">Send miner home</button> ' +
+      '<button class="btn ghost" id="closeBtn">Close</button>';
+    document.getElementById('homeBtn').addEventListener('click', function(){ directMinerHome(); });
+  } else {
+    var def = BLD_BY_ID[selected.ref.type];
+    panel.innerHTML = '<h3>' + def.icon + ' ' + def.name + '</h3>' +
+      '<p>Unlocks: ' + def.unlocks + '.<br>Staffing and production arrive in the next milestone.</p>' +
+      '<button class="btn ghost" id="closeBtn">Close</button>';
+  }
+  document.getElementById('closeBtn').addEventListener('click', function(){
+    selected = null; ring.visible = false; refreshPanel();
+  });
+}
+
+/* ---------- pointer input: drag pan, pinch zoom, tap select -----------
+   Pointer Events unify mouse/touch; CSS touch-action:none stops the
+   browser stealing the gesture (scroll / double-tap zoom / pointercancel). */
+var pointers = new Map();
+var downAt = null, downTime = 0, pinchDist = 0, dragged = false;
+var raycaster = new THREE.Raycaster();
+var groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function pickTile(clientX, clientY){
+  var ndc = new THREE.Vector2((clientX / window.innerWidth) * 2 - 1,
+                              -(clientY / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  var hit = new THREE.Vector3();
+  if (!raycaster.ray.intersectPlane(groundPlane, hit)) return null;
+  return { x:worldToTile(hit.x), y:worldToTile(hit.z), wx:hit.x, wz:hit.z };
+}
+var el = renderer.domElement;
+el.addEventListener('pointerdown', function(ev){
+  el.setPointerCapture(ev.pointerId);
+  pointers.set(ev.pointerId, { x:ev.clientX, y:ev.clientY });
+  if (pointers.size === 1){ downAt = { x:ev.clientX, y:ev.clientY };
+    downTime = performance.now(); dragged = false; }
+  if (pointers.size === 2){
+    var p = Array.from(pointers.values());
+    pinchDist = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+    dragged = true; // a pinch is never a tap
+  }
+});
+el.addEventListener('pointermove', function(ev){
+  if (!pointers.has(ev.pointerId)) return;
+  var prev = pointers.get(ev.pointerId);
+  pointers.set(ev.pointerId, { x:ev.clientX, y:ev.clientY });
+  if (pointers.size === 2){
+    var p = Array.from(pointers.values());
+    var d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+    if (pinchDist > 0) camDist = clamp(camDist * pinchDist / d, 26, 78);
+    pinchDist = d; applyCamera(); return;
+  }
+  if (pointers.size !== 1 || !downAt) return;
+  if (Math.hypot(ev.clientX - downAt.x, ev.clientY - downAt.y) > 9) dragged = true;
+  if (!dragged) return;
+  if (placing){
+    var t = pickTile(ev.clientX, ev.clientY);
+    if (t) movePreview(t.x - Math.floor(placing.def.w / 2), t.y - Math.floor(placing.def.h / 2));
+    return;
+  }
+  var scale = camDist / window.innerHeight * 1.9;
+  camTarget.x = clamp(camTarget.x - (ev.clientX - prev.x) * scale, -WORLD / 2, WORLD / 2);
+  camTarget.z = clamp(camTarget.z - (ev.clientY - prev.y) * scale * 1.25, -WORLD / 2, WORLD / 2);
+  applyCamera();
+});
+function endPointer(ev){
+  /* tap = small movement AND short press; anything else is camera drag */
+  var wasTap = pointers.size === 1 && !dragged && downAt &&
+               performance.now() - downTime < 500;
+  pointers.delete(ev.pointerId);
+  if (pointers.size < 2) pinchDist = 0;
+  if (wasTap){
+    var t = pickTile(ev.clientX, ev.clientY);
+    if (t && inGrid(t.x, t.y)){
+      if (placing) movePreview(t.x - Math.floor(placing.def.w / 2),
+                               t.y - Math.floor(placing.def.h / 2));
+      else {
+        selectTile(t.x, t.y);
+        if (selected && selected.kind === 'deposit')
+          sendGatherers(selected.ref);          // tap deposit = go mine it
+        else if (selected && selected.kind === 'hq')
+          directMinerHome();                    // tap base camp = come home
+        else if (!selected)
+          directMinerTo(t.wx, t.wz);            // tap ground = walk to that point
+      }
+    }
+  }
+  if (pointers.size === 0) downAt = null;
+}
+el.addEventListener('pointerup', endPointer);
+el.addEventListener('pointercancel', function(ev){
+  pointers.delete(ev.pointerId); pinchDist = 0; downAt = null;
+});
+el.addEventListener('wheel', function(ev){
+  ev.preventDefault();
+  camDist = clamp(camDist * (ev.deltaY > 0 ? 1.1 : 0.9), 26, 78);
+  applyCamera();
+}, { passive:false });
+function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+
+/* ---------- main loop ---------- */
+var last = performance.now(), fpsFrames = 0, fpsTime = 0, mapTime = 0;
+function loop(now){
+  requestAnimationFrame(loop);
+  var dt = Math.min(0.05, (now - last) / 1000); last = now;
+  agents.forEach(function(a){ updateAgent(a, dt, now); });
+  updateRobots(dt, now);
+  if (window.ProgramTick) window.ProgramTick(now, dt);
+  if (window.LaunchTick) window.LaunchTick(now, dt);
+  if (ring.visible){ var s = 1 + Math.sin(now / 280) * 0.08; ring.scale.set(s, s, 1); }
+  if (destMarker.visible){
+    var ds = 1 + Math.sin(now / 220) * 0.18; destRing.scale.set(ds, ds, 1);
+    destFlag.position.y = 1.3 + Math.sin(now / 300) * 0.05;
+  }
+  applyCamera();
+  renderer.render(scene, camera);
+  fpsFrames++; fpsTime += dt; mapTime += dt;
+  if (fpsTime >= 0.5){
+    var chip = document.getElementById('fpsChip');
+    if (chip) chip.textContent = Math.round(fpsFrames / fpsTime) + ' fps · ' +
+      renderer.info.render.calls + ' draws';
+    fpsFrames = 0; fpsTime = 0;
+  }
+  if (mapTime >= 0.25){ drawMinimap(); mapTime = 0; }
+}
+
+/* ---------- init ---------- */
+refreshHUD(); refreshObjectives(); refreshBuildCards(); drawMinimap();
+save(); // persist migrated envelope
+if (state.minedIron === 0 && state.buildings.length === 0)
+  setTimeout(function(){
+    toast('⛺ Empty base camp — your miner is idle. Tap the ground to move him, tap an iron deposit to mine by hand');
+  }, 600);
+syncAgents(); syncRobots();
+/* Fresh start: the human stands idle until directed (his word 2026-12-23).
+   Only a saved mining order from an earlier session resumes on load. */
+var startDep = DEPOSITS.filter(function(d){ return d.id === state.truckTarget; })[0];
+if (startDep) sendGatherers(startDep, true);
+
+/* small test/inspection surface (also useful for future sync tooling) */
+window.RocketeryGame = {
+  state:function(){ return state; },
+  agents:function(){ return agents.map(function(a){
+    return { kind:a.kind, mode:a.mode, tile:{ x:a.tile.x, y:a.tile.y },
+             x:a.group.position.x, z:a.group.position.z, cargo:a.cargo,
+             cargoRes:a.cargoRes }; }); },
+  deposits:function(){ return DEPOSITS; },
+  directMinerTo:directMinerTo,
+  directMinerHome:directMinerHome,
+  sendGatherers:sendGatherers,
+  pickTile:pickTile,
+  tileCenter:tileCenter,
+  camera:function(){ return camera; },
+  openMenu:openMenu, closeMenu:closeMenu
+};
+requestAnimationFrame(loop);

@@ -1,0 +1,130 @@
+# Rocketery 3D
+
+Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
+and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
+
+## Status: v0.3.2 — buildings in Menu only, GitHub self-update
+
+v0.3.2 (his word 2026-12-23): bottom building row removed (buildings live
+in ☰ Menu > Buildings; Reset save + Program moved to the Menu footer).
+New public repo **PatrickNoFilter/rocketery-3d**; the app checks
+`releases/latest` at startup (silent unless newer and not dismissed) and
+manually via ☰ Menu > 🔄 Update, then hands the APK download to the
+browser. APK now requests **INTERNET only** (update check; game itself
+offline) — no longer zero-permission. Verified headless:
+`tests/v032-test.js` (mocked GitHub: newer → banner + Update now, same →
+up to date, offline → error state, bottom row gone, 3 tabs render, no
+console errors). APK v0.3.2/vc302.
+
+v0.3.1: base camp starts as an empty pad (no prebuilt building), one human
+miner stands idle until directed — tap ground to walk to that point (flag
+marker), tap a deposit to mine by hand (loop until redirected), tap base
+camp to come home and unload. Save envelope v2 unchanged; a saved mining
+order still resumes on load, fresh saves idle.
+
+Play: open `dist/Rocketery3D-v0.3.2.html` (single file, works offline) or
+serve `www/`. Source: `www/index.html`, `www/assets.js` (~700 lines),
+`www/game.js` (~700 lines), `www/program.js` (~560 lines),
+`www/launch.js` (~560 lines). Tests: `tests/launch-test.js`,
+`tests/landing-test.js` (headless autopilot missions). Rebuild dist with `python3 build-dist.py`
+(old dist versions are kept).
+
+- 24×24 tile map, angled fixed-direction camera; drag pan, pinch/wheel zoom,
+  tap select (Pointer Events + `touch-action:none`, no page scroll/zoom theft)
+- 6 resources (iron, copper, chromium, nickel, silica, natural gas), two
+  deposits each; build-from-zero gathering (v0.2.1/v0.2.2): one human miner
+  gathers by hand first (carry 3), mining depot (6 iron) unlocks trucks
+  (8 iron, carry 5, max 3), more hand miners (8 iron, max 4) and robot
+  miners (12 iron + 6 chromium + 4 silica, needs an engineer, +1/3.5 s
+  drilling in place); BFS pathfinding around buildings/trees/deposits
+- HUD: resources on top, minimap corner, ☰ Menu (Mission / Buildings /
+  Update sub-tabs), current-mission pill, red Program panel for team /
+  research / engines / fuel / mining fleet / stacking / rollout / launch
+- 6 buildings (mining depot 6, lab 6, workshop 8, fuel plant 6, assembly 12,
+  launch pad 10 iron), green/red placement preview, tap-to-position + Place
+- Save: sync-ready envelope in localStorage (version/revision/savedAt/
+  deviceId/state, legacy saves migrate; old saves keep their truck);
+  Reset save in Menu footer. APK save is separate from browser save.
+- Anti-softlock: fresh start is true zero, but the near iron deposit is
+  bottomless and hand-mining always works, so the next building is always
+  earnable; scenery never blocks a deposit's neighbour tiles (all 12
+  deposits verified reachable by BFS)
+
+Verified 2026-12-23 in headless Chromium (software WebGL): no page errors,
+hand-mining → depot → truck → robot progression, team/research/engine/
+fuel flow, and autopilot stack → rollout → fuel → launch → orbit plus
+booster touchdown (see Roadmap). Phone GPU fps/touch is his A33 test of
+the v0.3.0 APK, not proven here — verdict owed.
+
+## Asset library (`www/assets.js`, gallery: `dist/Rocketery3D-AssetGallery.html`)
+
+Built at his word 2026-12-23 ("Lets build the assets first"), before v0.2.
+37 procedural low-poly assets, no downloads/binary files: environment
+(pine, leaf tree, rock, bush), 6 distinct deposits, HQ + 6 buildings
+(incl. mining depot), miner human, mining truck, robot miner, rocket
+crawler, booster/ship/tank/engine, scientist/engineer, Moon set
+(habitat, solar, lander, ice/titanium/regolith), props, plus canvas
+textures (grass/concrete/metal/moon) and inline SVG UI icons.
+Shared materials/geometries; static parts merged by colour, named animated
+parts (wheels, load, beacon, flames, legs, arms) stay addressable.
+Gallery-measured at 34 assets: 194 meshes / 19,758 triangles (miner,
+depot and robot added in v0.2.2; gallery rebuilt). Moon assets are ready
+for v0.4 (Step 7).
+
+## Research notes (2026-12-23)
+
+- Mobile Three.js: cap pixel ratio (DPR 3 = 9× pixels; capped 1.5 here),
+  shadows off, InstancedMesh for repeated scenery (trees/rocks = 3 draw
+  calls), shared materials, target <100 draw calls.
+- Touch: Pointer Events unify mouse/touch; `touch-action:none` on the canvas
+  stops the browser stealing drags/pinches (`pointercancel`).
+- Methalox physics for Step 6: CH₄/LOX Isp ≈ 330 s sea level / ~350–363 s
+  vacuum, O/F mass ratio ≈ 3.6 (fuel-rich), Δv = Isp·g₀·ln(m₀/m_f),
+  ṁ = F/(Isp·g₀), gravity falls with altitude g = g₀(R/(R+h))²,
+  drag = ½ρv²CdA with ρ = 1.225·e^(−h/8500). Orbit needs ~7.8 km/s plus
+  ~1.5–2 km/s gravity/drag/steering losses — the game will scale distances
+  and time so a launch fits a phone session while keeping these equations.
+
+## Roadmap (his pick, one milestone at a time)
+
+1. ~~v0.2 Team & production~~ **done 2026-12-23 (v0.2.0)**: hire up to
+   3 scientists (lab) / 3 engineers (workshop) at 15 iron each, crew
+   walk at their buildings; Engine Mk1 research (8 copper + 6 silica,
+   45 s/scientists, Isp ≈330 s) and Mk2 (8 chromium + 8 nickel, 90 s,
+   Isp ≈350 s); engine build (10 iron + 4 nickel + 2 chromium, 30 s/
+   engineers), test-fire on the stand with flame/smoke/procedural rumble
+   (test propellant included, no fuel softlock); fuel plant batches
+   2 natural gas → 3 methane + 10 LOX every 8 s (O/F ≈3.3, storage caps
+   per plant); company + rocket naming. Timers are `endsAt` timestamps,
+   so jobs complete while the game is closed. Program panel (red button)
+   holds all actions with costs/reasons/progress.
+2. ~~v0.3 Launch~~ **done 2026-12-23 (v0.3.0)**: stack in assembly
+   (20 iron + 8 nickel + 4 chromium + 2 tested engines, 45 s/engineers),
+   crawler rollout (BFS road), fuel load 30 methane + 100 LOX, countdown,
+   player-flown gravity turn (tilt/throttle/warp controls, guidance pitch,
+   thrust/gravity g(h)/drag rho(h) sim, game-scale), stage separation
+   (auto at MECO), ship insertion simulated (orbit = 50 km + 6.2 km/s
+   horizontal), booster landing minigame (hold thrust + tilt, touchdown
+   limits vy/vx/pitch/pad distance; landed = 1 tested engine recovered,
+   orbit = +25 iron sponsor bonus), mission report. Autopilot-verified
+   headless: full stack→rollout→fuel→launch→orbit (100 km, 6.87 km/s)
+   and booster touchdown (vy -7.7, vx -1.0, on pad).
+3. **v0.4 Moon** (Step 7): tanker refuel flights, Moon map, ice/titanium/
+   regolith mining, lunar base.
+4. ~~APK wrap~~ **done 2026-12-23 at his word**: `dist/Rocketery3D-v0.3.0.apk`
+   (206 KB, package `id.rocketery3d.game`, vc300, minSdk 26/target 34,
+   landscape, WebView + bundled www, rocket icon,
+   own keystore in `keystore/` — keep for update installs).
+   Rebuild: `./build-apk.sh <version>` (manual aapt2 pipeline).
+   Note: APK save (app localStorage) is separate from browser save.
+5. **Cloud save (later, his word 2026-12-23)**: Google-account login +
+   cross-device sync is required eventually, but the game comes first.
+   Chosen route: **Google Drive `appDataFolder`** — hidden per-app folder,
+   non-sensitive `drive.appdata` scope, works for web + Android with the
+   same save, and needs no server of ours (Google is the storage).
+   Play Games Saved Games was rejected for now: Android-only and needs
+   Play Console game-services registration. Save format is already
+   sync-ready (v0.1.2 envelope: version/revision/savedAt/deviceId/state,
+   legacy saves migrate). Later work: OAuth client in his Google Cloud
+   project, sign-in button, upload/download `save.json`, conflict prompt
+   (never silent overwrite), offline-first with sync on start/pause.

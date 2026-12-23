@@ -1,0 +1,10 @@
+# signing secrets — never commit
+keystore/
+*.keystore
+*.jks
+# build outputs (APK ships as a GitHub Release asset)
+dist/
+android/build-work/
+android/assets/www/
+*.apk
+*.idsig

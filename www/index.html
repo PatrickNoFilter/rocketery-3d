@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Rocketery 3D — v0.3.2</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#87b7d9;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#10222e;
+    user-select:none;-webkit-user-select:none}
+  #game{position:fixed;inset:0;touch-action:none}
+  canvas{display:block}
+  .bar{position:fixed;left:0;right:0;display:flex;gap:6px;align-items:center;
+    padding:6px 8px;pointer-events:none;z-index:5}
+  #topbar{top:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #topbar::-webkit-scrollbar{display:none}
+  .chip{background:rgba(255,255,255,.92);border-radius:999px;padding:4px 10px;
+    font-size:13px;font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.25);white-space:nowrap}
+  .chip b{font-variant-numeric:tabular-nums}
+  #title{background:#123a52;color:#fff}
+  #minimapWrap{position:fixed;top:44px;right:8px;z-index:5;background:rgba(255,255,255,.9);
+    border-radius:10px;padding:4px;box-shadow:0 1px 5px rgba(0,0,0,.3)}
+  #minimap{display:block;border-radius:6px}
+  #menuBtn{position:fixed;top:44px;left:8px;z-index:7;background:#123a52;color:#fff;
+    border:0;border-radius:999px;padding:10px 18px;font-size:15px;font-weight:800;
+    box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;touch-action:manipulation}
+  #currentMission{position:fixed;top:90px;left:8px;z-index:5;background:rgba(255,255,255,.92);
+    border-radius:10px;padding:6px 10px;font-size:12px;font-weight:600;max-width:240px;
+    box-shadow:0 1px 5px rgba(0,0,0,.3)}
+  #menu{position:fixed;top:44px;left:8px;z-index:8;width:min(380px,94vw);
+    max-height:min(78vh,660px);overflow-y:auto;background:rgba(255,255,255,.97);
+    border-radius:14px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;
+    font-size:13.5px}
+  #menu h2{margin:0;font-size:17px;color:#123a52}
+  #menu .menuHead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  #menuTabs{display:flex;gap:8px;margin:10px 0 4px}
+  #menuTabs button{flex:1;border:0;border-radius:9px;padding:10px;font-size:14px;
+    font-weight:800;background:#e3edf4;color:#123a52;cursor:pointer;touch-action:manipulation}
+  #menuTabs button.sel{background:#1976d2;color:#fff}
+  #missionList{line-height:1.5;padding:6px 0}
+  #missionList .done{color:#2e7d32;text-decoration:line-through}
+  #missionList .current{background:#fff3d6;border-radius:8px;padding:4px 8px;font-weight:700}
+  #missionList .todo{color:#33505f;padding:2px 8px}
+  #menuBuildings{display:none;grid-template-columns:1fr 1fr;gap:8px;padding:8px 0}
+  #menuUpdate{display:none;padding:8px 0;line-height:1.5}
+  #menuUpdate .ver{font-size:15px;font-weight:700;color:#123a52}
+  #menuUpdate .status{margin:8px 0;color:#33505f}
+  #menuUpdate .status.ok{color:#2e7d32;font-weight:700}
+  #menuUpdate .status.new{color:#8a5a00;font-weight:700}
+  #menuUpdate .status.err{color:#c94f4f;font-weight:700}
+  #menuUpdate .rowBtns{display:flex;gap:8px;flex-wrap:wrap}
+  .spinner{display:inline-block;width:14px;height:14px;border:2.5px solid #b9cdd9;
+    border-top-color:#1976d2;border-radius:50%;vertical-align:-2px;margin-right:6px;
+    animation:spin .8s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #menuFooter{display:flex;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid #e3edf4}
+  #menuFooter .btn{flex:1}
+  #updateBanner{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:11;
+    background:#123a52;color:#fff;border-radius:14px;padding:12px 16px;display:none;
+    width:min(440px,94vw);box-shadow:0 6px 24px rgba(0,0,0,.5);font-size:14.5px;line-height:1.45}
+  #updateBanner b{font-size:15.5px}
+  #updateBanner .rowBtns{display:flex;gap:8px;margin-top:10px}
+  #updateBanner .btn{flex:1}
+  #menuBuildings .card{width:auto}
+  #panel{position:fixed;left:8px;bottom:16px;z-index:6;background:rgba(255,255,255,.96);
+    border-radius:12px;padding:10px 12px;max-width:min(320px,86vw);font-size:13.5px;
+    box-shadow:0 2px 10px rgba(0,0,0,.35);display:none}
+  #panel h3{margin:0 0 4px;font-size:15px}
+  #panel p{margin:2px 0 8px;color:#33505f}
+  .btn{pointer-events:auto;border:0;border-radius:9px;padding:9px 14px;font-size:14px;
+    font-weight:700;background:#1976d2;color:#fff;cursor:pointer;touch-action:manipulation}
+  .btn:active{filter:brightness(1.2)}
+  .btn.ghost{background:#e3edf4;color:#123a52}
+  .btn:disabled{background:#9db8c6;cursor:default}
+  #bottombar{bottom:0;flex-direction:column;align-items:stretch;gap:6px;
+    background:linear-gradient(transparent,rgba(10,35,52,.55) 30%);padding-top:18px}
+  #placeBar{display:none;gap:8px;align-items:center;justify-content:center;pointer-events:auto}
+  #placeMsg{color:#fff;font-weight:700;font-size:14px;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+  .card{flex:0 0 auto;width:118px;background:rgba(255,255,255,.96);border:3px solid transparent;
+    border-radius:12px;padding:8px;cursor:pointer;touch-action:manipulation;text-align:left}
+  .card.sel{border-color:#ffb300}
+  .card .ic{font-size:22px;line-height:1}
+  .card .nm{font-weight:700;font-size:13px;margin:3px 0 1px}
+  .card .cost{font-size:12px;color:#8a5a00;font-weight:700}
+  .card .un{font-size:11px;color:#4a6a7a;line-height:1.3}
+  .card.cant{opacity:.55}
+  #toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:7;
+    background:rgba(18,58,82,.95);color:#fff;border-radius:999px;padding:8px 16px;
+    font-size:14px;font-weight:600;display:none;max-width:92vw;text-align:center;
+    box-shadow:0 2px 10px rgba(0,0,0,.4)}
+  #programBtn{position:fixed;right:8px;bottom:16px;z-index:6;background:#c94f4f;
+    color:#fff;border:0;border-radius:999px;padding:11px 18px;font-size:15px;font-weight:800;
+    box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;touch-action:manipulation}
+  #program{position:fixed;right:8px;bottom:16px;z-index:8;width:min(380px,94vw);
+    max-height:min(72vh,640px);overflow-y:auto;background:rgba(255,255,255,.97);
+    border-radius:14px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;
+    font-size:13.5px}
+  #program h2{margin:0 0 2px;font-size:17px;color:#123a52}
+  #program h3{margin:14px 0 6px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;color:#37617c}
+  #program .row{display:flex;gap:8px;align-items:center;justify-content:space-between;
+    padding:7px 0;border-top:1px solid #e3edf4}
+  #program .row .info{flex:1;line-height:1.35}
+  #program .row .sub{color:#4a6a7a;font-size:12px}
+  #program .btn{padding:8px 12px;font-size:13px;white-space:nowrap}
+  #program input{width:100%;padding:9px 10px;border:1.5px solid #b9cdd9;border-radius:9px;
+    font-size:14px;margin:3px 0 7px;user-select:text;-webkit-user-select:text}
+  .prog{height:9px;background:#e3edf4;border-radius:99px;overflow:hidden;margin-top:4px}
+  .prog i{display:block;height:100%;background:#59a96a;border-radius:99px;transition:width .4s}
+  body.flying #bottombar,body.flying #menuBtn,body.flying #menu,body.flying #currentMission,body.flying #minimapWrap,
+  body.flying #programBtn,body.flying #hint,body.flying #panel{display:none !important}
+  #flightHud{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:9;
+    background:rgba(10,35,52,.88);color:#fff;border-radius:14px;padding:10px 16px;
+    font-size:14px;font-weight:600;text-align:center;display:none;min-width:min(420px,92vw);
+    box-shadow:0 2px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
+  #flightHud .big{font-size:19px;font-weight:800}
+  #flightHud .sub{color:#bcd6e6;font-size:12.5px;font-weight:500}
+  #flightControls{position:fixed;left:0;right:0;bottom:0;z-index:9;display:none;
+    justify-content:space-between;align-items:flex-end;padding:12px;pointer-events:none}
+  #flightControls .cluster{display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
+  .fbtn{border:0;border-radius:16px;padding:18px 20px;font-size:17px;font-weight:800;
+    background:rgba(255,255,255,.94);color:#123a52;box-shadow:0 2px 10px rgba(0,0,0,.4);
+    cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  .fbtn:active,.fbtn.held{background:#ffb300}
+  .fbtn.danger{background:#c94f4f;color:#fff}
+  .fbtn.go{background:#2e7d32;color:#fff}
+  #report{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10;
+    background:rgba(255,255,255,.98);border-radius:16px;padding:20px 22px;display:none;
+    width:min(420px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.5);font-size:15px;line-height:1.55}
+  #report h2{margin:0 0 8px;color:#123a52}
+  #hint{position:fixed;right:8px;bottom:64px;z-index:5;color:#fff;font-size:11.5px;
+    text-shadow:0 1px 3px rgba(0,0,0,.7);text-align:right;pointer-events:none}
+  @media (max-width:640px){
+    #topbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+    #topbar::-webkit-scrollbar{display:none}
+    .chip{font-size:12px;padding:4px 8px}
+    #menuBtn{top:42px} #currentMission{top:88px;max-width:180px;font-size:11px}
+    #minimapWrap{top:42px}
+    #programBtn{position:fixed;right:8px;bottom:16px;z-index:6;background:#c94f4f;
+    color:#fff;border:0;border-radius:999px;padding:11px 18px;font-size:15px;font-weight:800;
+    box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer;touch-action:manipulation}
+  #program{position:fixed;right:8px;bottom:16px;z-index:8;width:min(380px,94vw);
+    max-height:min(72vh,640px);overflow-y:auto;background:rgba(255,255,255,.97);
+    border-radius:14px;padding:12px 14px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;
+    font-size:13.5px}
+  #program h2{margin:0 0 2px;font-size:17px;color:#123a52}
+  #program h3{margin:14px 0 6px;font-size:13px;letter-spacing:.05em;text-transform:uppercase;color:#37617c}
+  #program .row{display:flex;gap:8px;align-items:center;justify-content:space-between;
+    padding:7px 0;border-top:1px solid #e3edf4}
+  #program .row .info{flex:1;line-height:1.35}
+  #program .row .sub{color:#4a6a7a;font-size:12px}
+  #program .btn{padding:8px 12px;font-size:13px;white-space:nowrap}
+  #program input{width:100%;padding:9px 10px;border:1.5px solid #b9cdd9;border-radius:9px;
+    font-size:14px;margin:3px 0 7px;user-select:text;-webkit-user-select:text}
+  .prog{height:9px;background:#e3edf4;border-radius:99px;overflow:hidden;margin-top:4px}
+  .prog i{display:block;height:100%;background:#59a96a;border-radius:99px;transition:width .4s}
+  body.flying #bottombar,body.flying #menuBtn,body.flying #menu,body.flying #currentMission,body.flying #minimapWrap,
+  body.flying #programBtn,body.flying #hint,body.flying #panel{display:none !important}
+  #flightHud{position:fixed;top:44px;left:50%;transform:translateX(-50%);z-index:9;
+    background:rgba(10,35,52,.88);color:#fff;border-radius:14px;padding:10px 16px;
+    font-size:14px;font-weight:600;text-align:center;display:none;min-width:min(420px,92vw);
+    box-shadow:0 2px 12px rgba(0,0,0,.45);font-variant-numeric:tabular-nums}
+  #flightHud .big{font-size:19px;font-weight:800}
+  #flightHud .sub{color:#bcd6e6;font-size:12.5px;font-weight:500}
+  #flightControls{position:fixed;left:0;right:0;bottom:0;z-index:9;display:none;
+    justify-content:space-between;align-items:flex-end;padding:12px;pointer-events:none}
+  #flightControls .cluster{display:flex;gap:10px;align-items:flex-end;pointer-events:auto}
+  .fbtn{border:0;border-radius:16px;padding:18px 20px;font-size:17px;font-weight:800;
+    background:rgba(255,255,255,.94);color:#123a52;box-shadow:0 2px 10px rgba(0,0,0,.4);
+    cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  .fbtn:active,.fbtn.held{background:#ffb300}
+  .fbtn.danger{background:#c94f4f;color:#fff}
+  .fbtn.go{background:#2e7d32;color:#fff}
+  #report{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:10;
+    background:rgba(255,255,255,.98);border-radius:16px;padding:20px 22px;display:none;
+    width:min(420px,92vw);box-shadow:0 6px 24px rgba(0,0,0,.5);font-size:15px;line-height:1.55}
+  #report h2{margin:0 0 8px;color:#123a52}
+  #hint{display:none}
+    #programBtn{bottom:16px}
+    .card{width:104px}
+  }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<div class="bar" id="topbar"></div>
+
+<button id="menuBtn">☰ Menu</button>
+<div id="currentMission"></div>
+<div id="menu">
+  <div class="menuHead"><h2>☰ Menu</h2><button class="btn ghost" id="menuClose">Close</button></div>
+  <div id="menuTabs">
+    <button id="tabMission" class="sel">🎯 Mission</button>
+    <button id="tabBuildings">🏗️ Buildings</button>
+    <button id="tabUpdate">🔄 Update</button>
+  </div>
+  <div id="missionList"></div>
+  <div id="menuBuildings"></div>
+  <div id="menuUpdate">
+    <div class="ver">Rocketery 3D <span id="updCurVer"></span></div>
+    <div class="status" id="updStatus">Tap “Check for updates” to see if a newer version is out.</div>
+    <div class="rowBtns">
+      <button class="btn" id="updCheckBtn">Check for updates</button>
+      <button class="btn" id="updNowBtn" style="display:none">Update now</button>
+    </div>
+  </div>
+  <div id="menuFooter">
+    <button class="btn ghost" id="menuProgramBtn">🚀 Program</button>
+    <button class="btn ghost" id="menuResetBtn">↺ Reset save</button>
+  </div>
+</div>
+<div id="updateBanner">
+  <b id="updBannerTitle">Update available</b>
+  <div id="updBannerText"></div>
+  <div class="rowBtns">
+    <button class="btn" id="updBannerNow">Update now</button>
+    <button class="btn ghost" id="updBannerLater">Later</button>
+  </div>
+</div>
+<div id="minimapWrap"><canvas id="minimap" width="104" height="104"></canvas></div>
+
+<div id="panel"></div>
+<button id="programBtn">🚀 Program</button>
+<div id="program"></div>
+<div id="toast"></div>
+<div id="hint">Tap ground: move miner · Tap deposit: mine<br>Drag: move map · Pinch / wheel: zoom</div>
+
+<div class="bar" id="bottombar">
+  <div id="placeBar">
+    <span id="placeMsg"></span>
+    <button class="btn" id="placeOk">Place</button>
+    <button class="btn ghost" id="placeCancel">Cancel</button>
+  </div>
+</div>
+
+<script src="lib/three.min.js"></script>
+<script src="assets.js"></script>
+<script src="game.js"></script>
+<script src="program.js"></script>
+<script src="launch.js"></script>
+</body>
+</html>

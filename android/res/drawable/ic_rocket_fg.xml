@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rocket launcher icon: white rocket, red nose band, orange flame, stars -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- stars -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M22,24 l1.6,3.4 3.4,1.6 -3.4,1.6 -1.6,3.4 -1.6,-3.4 -3.4,-1.6 3.4,-1.6 Z" />
+    <path android:fillColor="#BFD9EA"
+        android:pathData="M84,20 l1.2,2.6 2.6,1.2 -2.6,1.2 -1.2,2.6 -1.2,-2.6 -2.6,-1.2 2.6,-1.2 Z" />
+    <path android:fillColor="#BFD9EA"
+        android:pathData="M88,52 l1,2.2 2.2,1 -2.2,1 -1,2.2 -1,-2.2 -2.2,-1 2.2,-1 Z" />
+    <!-- flame -->
+    <path android:fillColor="#F28C28"
+        android:pathData="M46,74 C48,84 51,90 54,96 C57,90 60,84 62,74 Z" />
+    <path android:fillColor="#FFC53D"
+        android:pathData="M50,74 C51,80 52.5,84 54,88 C55.5,84 57,80 58,74 Z" />
+    <!-- fins -->
+    <path android:fillColor="#C94F4F"
+        android:pathData="M44,58 C38,64 35,70 34,76 L44,74 Z" />
+    <path android:fillColor="#C94F4F"
+        android:pathData="M64,58 C70,64 73,70 74,76 L64,74 Z" />
+    <!-- body -->
+    <path android:fillColor="#F4F7F9"
+        android:pathData="M54,12 C62,20 65,30 65,44 L65,74 L43,74 L43,44 C43,30 46,20 54,12 Z" />
+    <!-- nose band + window + stripe -->
+    <path android:fillColor="#C94F4F"
+        android:pathData="M44.5,32 L63.5,32 L64.6,40 L43.4,40 Z" />
+    <path android:fillColor="#2E6DA4"
+        android:pathData="M54,44 m-5,0 a5,5 0 1,0 10,0 a5,5 0 1,0 -10,0" />
+    <path android:fillColor="#2E6DA4"
+        android:pathData="M50,56 L58,56 L58,70 L50,70 Z" />
+</vector>
