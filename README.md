@@ -3,7 +3,39 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.3.7 — placement label icon fix
+## Status: v0.4.0 — in-app HTML/assets self-update
+
+v0.4.0 (his word 2026-12-23: "Can we make update inside the app, the
+html, assets update inside the app?"): the Android shell now serves
+the game from a fixed origin https://rocketery.local/ (request
+interception), from filesDir/www-current when a downloaded bundle
+exists, else the bundled assets/www — so localStorage (the save)
+stays stable across bundle swaps. One-time migration: first v0.4.0
+launch loads the bundled page once from the old file:// origin, JS
+hands every localStorage entry to the shell bridge, and the
+rocketery.local page restores them before the game reads its save
+(never overwriting an existing save). Update flow: release carries
+Rocketery3D-www-vX.Y.Z.zip + update-manifest.json (version, zip URL,
+sha256, size; built by build-www.py); banner/Update tab offers
+"Update inside app" when the bridge is present — native code
+downloads the manifest + zip with progress, verifies SHA-256,
+unzips to www-next (zip-slip guarded), validates version.json,
+swaps www-current->www-prev / www-next->www-current, reloads. The
+new bundle must ping the bridge within 20 s or the shell rolls back
+to www-prev/bundled. Any failure keeps the old bundle and offers
+the APK route. Update tab shows shell vs bundle version and a
+"Reset to bundled game" button when they differ. Plain browser:
+APK download fallback as before. v0.4.0 itself ships as an APK
+(one last install, via the v0.3.7 update banner); future game
+updates need only zip+manifest in the release (APK still attached
+for fresh installs). Verified headless with a mocked bridge:
+tests/v040-test.js (migrated save restored iron 777, banner/manual
+in-app offer, progress, apply->reload save intact, shell/bundle
+lines, browser APK fallback, offline error, 0 console errors).
+Native download/swap/rollback is compile-verified only — on-device
+flow is his test. APK v0.4.0/vc400, INTERNET only, same cert.
+
+## v0.3.7 — placement label icon fix
 
 v0.3.7 (his word 2026-12-23, from his v0.3.6 phone screenshot): the
 placement bar showed the building icon's raw SVG markup as literal

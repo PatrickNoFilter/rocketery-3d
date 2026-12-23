@@ -1,6 +1,6 @@
 #!/bin/bash
 # Rocketery 3D APK builder — manual aapt2 pipeline (no Gradle, daemon broken here).
-# Usage: ./build-apk.sh [version]   (default 0.3.7)
+# Usage: ./build-apk.sh [version]   (default 0.4.0)
 # Output: dist/Rocketery3D-v<version>.apk  (old versions kept)
 set -euo pipefail
 
@@ -15,7 +15,7 @@ KS="$APP/keystore/rocketery.keystore"
 KSPASS="${KSPASS:-$(cat "$APP/keystore/.pass" 2>/dev/null || true)}"
 if [ -z "$KSPASS" ]; then KSPASS="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"; printf '%s\n' "$KSPASS" > "$APP/keystore/.pass"; chmod 600 "$APP/keystore/.pass"; fi
 ALIAS="rocketery"
-VER_NAME="${1:-0.3.7}"
+VER_NAME="${1:-0.4.0}"
 if [[ ! "$VER_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "error: version must be MAJOR.MINOR.PATCH, got '$VER_NAME'" >&2
   exit 1
@@ -42,7 +42,8 @@ echo "\$ sync web assets"
 rm -rf "$SRC/assets/www"
 mkdir -p "$SRC/assets/www/lib"
 cp "$APP/www/index.html" "$APP/www/assets.js" "$APP/www/game.js" \
-   "$APP/www/program.js" "$APP/www/launch.js" "$SRC/assets/www/"
+   "$APP/www/program.js" "$APP/www/launch.js" "$APP/www/version.json" \
+   "$SRC/assets/www/"
 cp "$APP/www/lib/three.min.js" "$SRC/assets/www/lib/"
 du -sh "$SRC/assets/www"
 

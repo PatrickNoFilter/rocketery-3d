@@ -1,5 +1,9 @@
 'use strict';
-/* Rocketery 3D v0.3.7 — placement label icon renders (was raw SVG text), unit chip clear of Place/Cancel.
+/* Rocketery 3D v0.4.0 — in-app HTML/assets self-update: the Android shell
+   serves this bundle from https://rocketery.local/ and can download,
+   verify (SHA-256), swap and roll back www bundles without an APK
+   reinstall. Save migrated once from the old file:// origin.
+   v0.3.7 — placement label icon renders (was raw SVG text), unit chip clear of Place/Cancel.
    v0.3.4: Menu tabs in a left column, Program at top.
    v0.3.3: HQ building after Mining depot.
    v0.3.2: buildings in Menu only, GitHub self-update check.
@@ -11,12 +15,46 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.3.7';
+var APP_VERSION = '0.4.0';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
 var SAVE_KEY_V2 = 'rocketery3d-save-v2'; // sync-ready envelope, see below
 var DEVICE_KEY = 'rocketery3d-device';
+
+/* Android shell bridge (v0.4.0 in-app updates); null in a plain browser.
+   Runs before the save is read below:
+   - on the old file:// origin (first v0.4.0 launch) hand every
+     localStorage entry to the shell, which reloads us on the stable
+     https://rocketery.local/ origin;
+   - on the new origin restore those entries if no save exists yet.
+   Restore never overwrites an existing save. */
+var SHELL = window.RocketeryShell || null;
+(function shellBoot(){
+  if (!SHELL) return;
+  try {
+    if (location.protocol === 'file:' &&
+        SHELL.needsSaveMigration && SHELL.needsSaveMigration()){
+      var data = {};
+      for (var i = 0; i < localStorage.length; i++){
+        var k = localStorage.key(i);
+        data[k] = localStorage.getItem(k);
+      }
+      SHELL.submitMigratedSave(JSON.stringify(data));
+      return;
+    }
+    if (location.protocol !== 'file:' && SHELL.takeMigratedSave){
+      var raw = SHELL.takeMigratedSave();
+      if (raw && !localStorage.getItem(SAVE_KEY_V2) &&
+          !localStorage.getItem(SAVE_KEY)){
+        var migrated = JSON.parse(raw);
+        Object.keys(migrated).forEach(function(key){
+          localStorage.setItem(key, migrated[key]);
+        });
+      }
+    }
+  } catch (e) { /* shell absent/old: play as before */ }
+})();
 
 var RES = [
   { id:'iron',     name:'Iron',     icon:A.icons.iron, color:0xb5651d, css:'#b5651d' },
@@ -769,11 +807,14 @@ document.getElementById('tabMission').addEventListener('click', function(){ show
 document.getElementById('tabBuildings').addEventListener('click', function(){ showMenuTab('buildings'); });
 document.getElementById('tabUpdate').addEventListener('click', function(){ showMenuTab('update'); });
 
-/* ---------- self-update: GitHub releases/latest (same pattern as his
-   Katolik / Basa Jawa apps). Startup check is silent unless a newer
-   version exists and was not dismissed; Menu > Update checks manually.
-   "Update now" hands the APK URL to the browser / external handler. --- */
-var updateInfo = null;   // { version, apkUrl, pageUrl } when newer found
+/* ---------- self-update: GitHub releases/latest. Startup check is
+   silent unless a newer version exists and was not dismissed; Menu >
+   Update checks manually. v0.4.0: when the Android shell bridge is
+   present and the release carries a www zip + update manifest, the
+   update downloads and applies INSIDE the app (progress shown, shell
+   verifies SHA-256, swaps bundle, reloads, rolls back if the new
+   bundle fails to ping). Plain browser / old shell: APK download. --- */
+var updateInfo = null;   // { version, apkUrl, zipUrl, manifestUrl, pageUrl }
 function cmpVersion(a, b){
   var pa = a.split('.').map(Number), pb = b.split('.').map(Number);
   for (var i = 0; i < 3; i++){
@@ -790,13 +831,24 @@ function checkForUpdate(){
     })
     .then(function(rel){
       var latest = String(rel.tag_name || '').replace(/^v/, '');
-      var apk = (rel.assets || []).filter(function(a){
+      var assets = rel.assets || [];
+      var apk = assets.filter(function(a){
         return /\.apk$/i.test(a.name || '');
+      })[0];
+      var zip = assets.filter(function(a){
+        return /-www-v.*\.zip$/i.test(a.name || '');
+      })[0];
+      var manifest = assets.filter(function(a){
+        return /update-manifest\.json$/i.test(a.name || '');
       })[0];
       updateInfo = {
         version: latest,
         apkUrl: apk ? apk.browser_download_url : rel.html_url,
-        pageUrl: rel.html_url
+        zipUrl: zip ? zip.browser_download_url : null,
+        zipSize: zip ? zip.size : 0,
+        manifestUrl: manifest ? manifest.browser_download_url : null,
+        pageUrl: rel.html_url,
+        forceApk: false
       };
       return updateInfo;
     });
@@ -805,21 +857,82 @@ function openUpdateDownload(){
   if (!updateInfo) return;
   var url = updateInfo.apkUrl || updateInfo.pageUrl;
   var w = window.open(url, '_blank');
-  if (!w) location.href = url;   // WebView: MainActivity sends http(s) external
+  if (!w) location.href = url;   // WebView: shell sends http(s) external
 }
+function canInAppUpdate(){
+  return !!(SHELL && SHELL.applyUpdate && updateInfo &&
+            updateInfo.manifestUrl && updateInfo.zipUrl &&
+            !updateInfo.forceApk);
+}
+var inAppUpdating = false;
+function startInAppUpdate(){
+  if (!canInAppUpdate() || inAppUpdating) return;
+  inAppUpdating = true;
+  document.getElementById('updateBanner').style.display = 'block';
+  document.getElementById('updBannerTitle').textContent =
+    '⬇️ Updating to v' + updateInfo.version + ' inside the app…';
+  document.getElementById('updBannerText').textContent = 'Starting…';
+  document.getElementById('updBannerNow').disabled = true;
+  document.getElementById('updBannerLater').disabled = true;
+  var status = document.getElementById('updStatus');
+  status.className = 'status';
+  status.innerHTML = '<span class="spinner"></span>Updating inside the app…';
+  document.getElementById('updNowBtn').disabled = true;
+  SHELL.applyUpdate(updateInfo.manifestUrl);
+}
+/* shell callbacks during download/verify/swap (native reloads on success) */
+window.__rocketeryUpdateProgress = function(pct, stage){
+  document.getElementById('updBannerText').textContent =
+    stage + ' (' + pct + '%)';
+  var status = document.getElementById('updStatus');
+  status.className = 'status';
+  status.innerHTML = '<span class="spinner"></span>' +
+    stage.replace(/</g, '&lt;') + ' (' + pct + '%)';
+};
+window.__rocketeryUpdateError = function(msg){
+  inAppUpdating = false;
+  if (updateInfo) updateInfo.forceApk = true;   // offer APK route instead
+  document.getElementById('updBannerTitle').textContent =
+    '⚠️ In-app update failed';
+  document.getElementById('updBannerText').textContent = msg +
+    ' You can still download the APK and install it over this version.';
+  var now = document.getElementById('updBannerNow');
+  now.textContent = 'Download APK instead';
+  now.disabled = false;
+  document.getElementById('updBannerLater').disabled = false;
+  var status = document.getElementById('updStatus');
+  status.className = 'status err';
+  status.textContent = '⚠️ ' + msg;
+  var nowBtn = document.getElementById('updNowBtn');
+  nowBtn.textContent = 'Download APK instead';
+  nowBtn.disabled = false;
+  nowBtn.style.display = 'block';
+};
 function showUpdateBanner(){
   if (!updateInfo) return;
   document.getElementById('updBannerTitle').textContent =
     '🚀 Update available: v' + updateInfo.version;
-  document.getElementById('updBannerText').textContent =
-    'You are on v' + APP_VERSION + '. Download the new APK and install it ' +
-    'over this version — your save stays.';
+  var now = document.getElementById('updBannerNow');
+  if (canInAppUpdate()){
+    var kb = updateInfo.zipSize
+      ? ' (~' + Math.round(updateInfo.zipSize / 1024) + ' KB)' : '';
+    document.getElementById('updBannerText').textContent =
+      'You are on v' + APP_VERSION + '. Update inside the app' + kb +
+      ' — no reinstall, your save stays.';
+    now.textContent = 'Update inside app';
+  } else {
+    document.getElementById('updBannerText').textContent =
+      'You are on v' + APP_VERSION + '. Download the new APK and install it ' +
+      'over this version — your save stays.';
+    now.textContent = 'Update now';
+  }
   document.getElementById('updateBanner').style.display = 'block';
 }
 function hideUpdateBanner(){
   document.getElementById('updateBanner').style.display = 'none';
 }
 document.getElementById('updBannerNow').addEventListener('click', function(){
+  if (canInAppUpdate()){ startInAppUpdate(); return; }
   hideUpdateBanner(); openUpdateDownload();
 });
 document.getElementById('updBannerLater').addEventListener('click', function(){
@@ -830,7 +943,32 @@ document.getElementById('updBannerLater').addEventListener('click', function(){
   }
 });
 document.getElementById('updCurVer').textContent = 'v' + APP_VERSION;
-document.getElementById('updNowBtn').addEventListener('click', openUpdateDownload);
+(function shellVersionLine(){
+  var el = document.getElementById('updShellVer');
+  if (!el) return;
+  if (SHELL && SHELL.shellVersion){
+    try {
+      el.textContent = 'App shell v' + SHELL.shellVersion() +
+        ' · game bundle v' + SHELL.bundleVersion() +
+        ' — updates apply inside the app, no reinstall.';
+      var reset = document.getElementById('updResetBtn');
+      if (reset && SHELL.resetBundle &&
+          SHELL.bundleVersion() !== SHELL.shellVersion()){
+        reset.style.display = 'block';
+        reset.addEventListener('click', function(){
+          if (confirm('Reset the game bundle to the version built into ' +
+                      'the app? Your save stays.')) SHELL.resetBundle();
+        });
+      }
+      return;
+    } catch (e) { /* fall through */ }
+  }
+  el.textContent = 'Browser version — updates download the APK.';
+})();
+document.getElementById('updNowBtn').addEventListener('click', function(){
+  if (canInAppUpdate()){ startInAppUpdate(); return; }
+  openUpdateDownload();
+});
 document.getElementById('updCheckBtn').addEventListener('click', function(){
   var status = document.getElementById('updStatus');
   var checkBtn = document.getElementById('updCheckBtn');
@@ -844,7 +982,12 @@ document.getElementById('updCheckBtn').addEventListener('click', function(){
     if (cmpVersion(info.version, APP_VERSION) > 0){
       status.className = 'status new';
       status.textContent = '🎉 New version v' + info.version + ' is available ' +
-        '(you have v' + APP_VERSION + ').';
+        '(you have v' + APP_VERSION + ').' +
+        (canInAppUpdate()
+          ? ' It updates inside the app — no reinstall.'
+          : ' Download the APK and install it over this version.');
+      nowBtn.textContent = canInAppUpdate() ? 'Update inside app' : 'Update now';
+      nowBtn.disabled = false;
       nowBtn.style.display = 'block';
     } else {
       status.className = 'status ok';
@@ -1282,4 +1425,6 @@ window.RocketeryGame = {
   camera:function(){ return camera; },
   openMenu:openMenu, closeMenu:closeMenu
 };
+/* tell the shell this bundle booted OK (cancels update rollback) */
+if (SHELL && SHELL.ping){ try { SHELL.ping(APP_VERSION); } catch (e) {} }
 requestAnimationFrame(loop);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Rocketery 3D — v0.3.7</title>
+<title>Rocketery 3D — v0.4.0</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#87b7d9;
@@ -238,10 +238,12 @@
   <div id="menuBuildings"></div>
   <div id="menuUpdate">
     <div class="ver">Rocketery 3D <span id="updCurVer"></span></div>
+    <div class="status" id="updShellVer"></div>
     <div class="status" id="updStatus">Tap “Check for updates” to see if a newer version is out.</div>
     <div class="rowBtns">
       <button class="btn" id="updCheckBtn">Check for updates</button>
       <button class="btn" id="updNowBtn" style="display:none">Update now</button>
+      <button class="btn ghost" id="updResetBtn" style="display:none">Reset to bundled game</button>
     </div>
   </div>
   </div>

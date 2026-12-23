@@ -4,7 +4,7 @@ Old dist files are never overwritten: bump VERSION for a new build."""
 import pathlib, hashlib
 
 ROOT = pathlib.Path(__file__).parent
-VERSION = "0.3.7"
+VERSION = "0.4.0"
 
 def inline(page, out_name):
     html = (ROOT / "www" / page).read_text()
