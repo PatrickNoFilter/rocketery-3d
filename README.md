@@ -3,7 +3,21 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.4.2 — stock-exchange ticker HUD
+## Status: v0.4.3 — naming keyboard stays open
+
+v0.4.3 (his word 2026-12-23: "I cant name the company and rocket, the
+keyboard keeps auto hide"): root cause — `renderProgram()` replaced the
+whole Program panel `innerHTML` on every fuel batch (8 s), research/
+engine completion and Program action, destroying the focused name
+input, so Android hid the keyboard mid-typing. Now the panel never
+re-renders while a name input is focused (render deferred to blur,
+progress bars still update in place), unsaved name drafts survive
+re-renders, Enter moves company → rocket → save, and the manifest
+uses `adjustResize` so the keyboard shrinks the WebView instead of
+covering the panel. The two name inputs are the only text inputs in
+the game.
+
+## v0.4.2 — stock-exchange ticker HUD
 
 v0.4.2 (his word 2026-12-23: "Natural gas number can be seen, can u
 make it like on stock exchange view. Also seems the number stuck at

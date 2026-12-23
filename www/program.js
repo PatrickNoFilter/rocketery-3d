@@ -364,8 +364,54 @@ function actionBtn(id, label, enabled){
   return '<button class="btn" data-action="' + id + '"' +
     (enabled ? '' : ' disabled') + '>' + label + '</button>';
 }
+/* While a name input is focused, NEVER replace the panel DOM: innerHTML
+   re-render destroys the focused input and Android hides the keyboard
+   (his v0.4.2 bug — fuel batches re-render every 8 s). Defer the render
+   until focus leaves the inputs; progress bars still update in place. */
+var pendingProgramRender = false;
+function focusedNameInput(){
+  var a = document.activeElement;
+  return (a && a.tagName === 'INPUT' && programEl.contains(a)) ? a : null;
+}
+programEl.addEventListener('focusout', function(ev){
+  if (!ev.target || ev.target.tagName !== 'INPUT') return;
+  var next = ev.relatedTarget;
+  if (next && next.tagName === 'INPUT' && programEl.contains(next)) return;
+  /* delay so a tap on Save names completes its click before we re-render */
+  setTimeout(function(){
+    if (pendingProgramRender && !focusedNameInput()) renderProgram();
+  }, 350);
+});
+/* taps/keys inside name inputs must never reach canvas tap/drag handling */
+['pointerdown', 'pointerup', 'touchstart', 'touchend'].forEach(function(type){
+  programEl.addEventListener(type, function(ev){
+    if (ev.target && ev.target.tagName === 'INPUT') ev.stopPropagation();
+  }, { passive:true });
+});
+programEl.addEventListener('keydown', function(ev){
+  if (!ev.target || ev.target.tagName !== 'INPUT' || ev.key !== 'Enter') return;
+  ev.preventDefault();
+  if (ev.target.id === 'companyInput'){
+    var r = document.getElementById('rocketInput');
+    if (r) r.focus();
+  } else {
+    saveNames();
+    ev.target.blur();
+  }
+});
 function renderProgram(){
   if (!panelOpen) return;
+  if (focusedNameInput()){
+    pendingProgramRender = true;
+    updateProgressDom();
+    return;
+  }
+  pendingProgramRender = false;
+  /* preserve unsaved name drafts across re-renders */
+  var draftCompany = document.getElementById('companyInput');
+  var draftRocket = document.getElementById('rocketInput');
+  draftCompany = draftCompany ? draftCompany.value : null;
+  draftRocket = draftRocket ? draftRocket.value : null;
   var scroll = programEl.scrollTop;
   var capM = FUEL_CAP.methane * Math.max(1, fuelPlants());
   var capL = FUEL_CAP.lox * Math.max(1, fuelPlants());
@@ -465,11 +511,15 @@ function renderProgram(){
 
   html += '<h3>🏢 Company & rocket</h3>' +
     '<label class="sub">Company name</label>' +
-    '<input id="companyInput" maxlength="40" placeholder="e.g. Salatiga Spaceworks" value="' +
-      escapeHtml(state.company) + '">' +
+    '<input id="companyInput" type="text" maxlength="40" autocomplete="off" ' +
+      'autocapitalize="words" enterkeyhint="next" ' +
+      'placeholder="e.g. Salatiga Spaceworks" value="' +
+      escapeHtml(draftCompany !== null ? draftCompany : state.company) + '">' +
     '<label class="sub">Rocket name</label>' +
-    '<input id="rocketInput" maxlength="40" placeholder="e.g. Merbabu-1" value="' +
-      escapeHtml(state.rocketName) + '">' +
+    '<input id="rocketInput" type="text" maxlength="40" autocomplete="off" ' +
+      'autocapitalize="words" enterkeyhint="done" ' +
+      'placeholder="e.g. Merbabu-1" value="' +
+      escapeHtml(draftRocket !== null ? draftRocket : state.rocketName) + '">' +
     row('<div class="sub">Names appear on the rocket and in mission reports.</div>',
       actionBtn('save-names', 'Save names', true));
   /* Launch section (v0.3) */
