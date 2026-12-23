@@ -1,5 +1,5 @@
 'use strict';
-/* Rocketery 3D v0.3.6 — Program Close at top, unit bar clear of mission pill.
+/* Rocketery 3D v0.3.7 — placement label icon renders (was raw SVG text), unit chip clear of Place/Cancel.
    v0.3.4: Menu tabs in a left column, Program at top.
    v0.3.3: HQ building after Mining depot.
    v0.3.2: buildings in Menu only, GitHub self-update check.
@@ -11,7 +11,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.3.6';
+var APP_VERSION = '0.3.7';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -923,6 +923,7 @@ function startPlacing(def){
     new THREE.MeshBasicMaterial({ color:0x2ecc71, transparent:true, opacity:0.45, depthWrite:false }));
   scene.add(previewBox);
   placeBar.style.display = 'flex';
+  document.body.classList.add('placing');
   movePreview(9, 9);
   refreshBuildCards();
 }
@@ -938,7 +939,7 @@ function movePreview(x, y){
   placing.ghost.position.set(cx, 0, cz);
   previewBox.position.set(cx, 0.08, cz);
   previewBox.material.color.setHex(placing.valid ? 0x2ecc71 : 0xe74c3c);
-  placeMsg.textContent = def.icon + ' ' + def.name + ' — ' +
+  placeMsg.innerHTML = def.icon + ' ' + def.name + ' — ' +
     (state.res.iron < def.cost ? 'need ' + def.cost + ' iron'
      : placing.valid ? 'tap Place to build' : 'blocked tile');
   placeOk.disabled = !placing.valid;
@@ -947,6 +948,7 @@ function cancelPlacing(){
   if (placing){ scene.remove(placing.ghost); placing = null; }
   if (previewBox){ scene.remove(previewBox); previewBox = null; }
   placeBar.style.display = 'none';
+  document.body.classList.remove('placing');
 }
 placeOk.addEventListener('click', function(){
   if (!placing || !placing.valid) return;

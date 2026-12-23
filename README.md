@@ -3,7 +3,22 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.3.6 — Program Close at top
+## Status: v0.3.7 — placement label icon fix
+
+v0.3.7 (his word 2026-12-23, from his v0.3.6 phone screenshot): the
+placement bar showed the building icon's raw SVG markup as literal
+text ("<svg viewBox=...> Engine workshop — tap Place to build")
+because placeMsg was set via textContent; now innerHTML like every
+other icon injection (toast/cards/panels/chips audited — all already
+innerHTML). The selected-unit chip also overlapped the Place/Cancel
+bar; while placing, the chip lifts above it. No gameplay/save
+changes. Verified headless: `tests/v037-test.js` (Engine workshop
+placement with a unit picked, no literal "<svg" in rendered text,
+chip clear of Place/Cancel, Place works). APK v0.3.7/vc307,
+INTERNET only. Releases go to GitHub only — he asked not to be sent
+the APK anymore; his app self-updates.
+
+## v0.3.6 — Program Close at top
 
 v0.3.6 (his word 2026-12-23, from his v0.3.5 phone screenshot): the
 Program panel's Close button moved from bottom-right to a sticky header
