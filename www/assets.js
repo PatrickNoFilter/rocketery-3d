@@ -130,14 +130,16 @@ function finish(group, opts) {
   return g;
 }
 function labelSprite(text, css) {
-  var c = document.createElement('canvas'); c.width = 256; c.height = 64;
+  /* v0.5.3: half-resolution label canvas (128x32) — same sprite size
+     on screen, a quarter of the texture memory */
+  var c = document.createElement('canvas'); c.width = 128; c.height = 32;
   var g = c.getContext('2d');
   g.fillStyle = 'rgba(255,255,255,0.92)';
   g.beginPath();
-  if (g.roundRect) g.roundRect(28, 8, 200, 48, 24); else g.rect(28, 8, 200, 48);
+  if (g.roundRect) g.roundRect(14, 4, 100, 24, 12); else g.rect(14, 4, 100, 24);
   g.fill();
-  g.fillStyle = css; g.font = 'bold 30px system-ui,sans-serif';
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 128, 34);
+  g.fillStyle = css; g.font = 'bold 15px system-ui,sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 17);
   var sp = new THREE.Sprite(new THREE.SpriteMaterial({
     map: new THREE.CanvasTexture(c), depthTest: false, transparent: true }));
   sp.scale.set(4.4, 1.1, 1); sp.renderOrder = 5;

@@ -23,7 +23,7 @@
    InstancedMesh for trees/rocks, Pointer Events + touch-action:none. */
 
 var A = window.RocketeryAssets;
-var APP_VERSION = '0.5.2';
+var APP_VERSION = '0.5.3';
 var UPDATE_REPO = 'PatrickNoFilter/rocketery-3d';
 var GRID = 24, TILE = 2, WORLD = GRID * TILE; // 48 x 48 world units
 var SAVE_KEY = 'rocketery3d-v01';        // legacy raw-state save (migrated)
@@ -175,22 +175,56 @@ try {
   if (state.company === undefined) state.company = '';
   if (state.rocketName === undefined) state.rocketName = '';
 })();
-function save(){
+/* v0.5.3 RAM quick wins: building entries carry a live THREE mesh
+   (placeBuildingMesh sets b.mesh) — serializing state used to embed
+   every building's full geometry in the save (~1 MB). Strip `mesh`
+   keys on the way out; meshes are rebuilt on load anyway. */
+function stripMeshKey(k, v){ return k === 'mesh' ? undefined : v; }
+/* load migration: drop mesh keys an older bloated save embedded */
+(function stripLoadedMeshes(o){
+  if (!o || typeof o !== 'object') return;
+  if (Array.isArray(o)){ o.forEach(stripLoadedMeshes); return; }
+  Object.keys(o).forEach(function(k){
+    if (k === 'mesh') delete o[k]; else stripLoadedMeshes(o[k]);
+  });
+})(state);
+/* debounced: at most one write per 2 s during play (deliveries used
+   to stringify on every drop); save(true) forces an immediate write
+   for big events and page hide, so no progress is lost on close. */
+var saveTimer = null, savePending = false, lastSaveAt = 0;
+function writeSave(){
+  savePending = false;
+  if (saveTimer){ clearTimeout(saveTimer); saveTimer = null; }
+  lastSaveAt = Date.now();
   saveMeta.revision++;
-  saveMeta.savedAt = Date.now();
+  saveMeta.savedAt = lastSaveAt;
   try {
     localStorage.setItem(SAVE_KEY_V2, JSON.stringify({
       version:saveMeta.version, revision:saveMeta.revision,
       savedAt:saveMeta.savedAt, deviceId:saveMeta.deviceId, state:state
-    }));
+    }, stripMeshKey));
   } catch (e) {}
 }
+function save(force){
+  var wait = 2000 - (Date.now() - lastSaveAt);
+  if (force || wait <= 0){ writeSave(); return; }
+  savePending = true;
+  if (!saveTimer) saveTimer = setTimeout(function(){
+    saveTimer = null; if (savePending) writeSave();
+  }, wait);
+}
+document.addEventListener('visibilitychange', function(){
+  if (document.visibilityState === 'hidden' && savePending) writeSave();
+});
+window.addEventListener('pagehide', function(){
+  if (savePending) writeSave();
+});
 /* future cloud-sync surface: export/import the exact envelope */
 window.RocketerySave = {
   exportEnvelope:function(){
     return { version:saveMeta.version, revision:saveMeta.revision,
              savedAt:saveMeta.savedAt, deviceId:saveMeta.deviceId,
-             state:JSON.parse(JSON.stringify(state)) };
+             state:JSON.parse(JSON.stringify(state, stripMeshKey)) };
   },
   meta:function(){ return saveMeta; }
 };
@@ -1067,6 +1101,8 @@ function refreshBuildCards(){
 }
 document.getElementById('menuResetBtn').addEventListener('click', function(){
   if (confirm('Reset Rocketery 3D save and start over?')){
+    savePending = false; // a debounced write must not resurrect the save on reload
+    if (saveTimer){ clearTimeout(saveTimer); saveTimer = null; }
     try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem(SAVE_KEY_V2); } catch (e) {}
     location.reload();
   }
@@ -1384,9 +1420,20 @@ function movePreview(x, y){
        : 'blocked — building, deposit or stockpile there');
   placeOk.disabled = !placing.valid;
 }
+function disposePreview(obj){
+  /* v0.5.3: ghost geometry/materials are made fresh per placement —
+     dispose them instead of leaking a building's worth per preview */
+  obj.traverse(function(o){
+    if (o.geometry) o.geometry.dispose();
+    if (o.material){
+      if (o.material.map) o.material.map.dispose();
+      o.material.dispose();
+    }
+  });
+}
 function cancelPlacing(){
-  if (placing){ scene.remove(placing.ghost); placing = null; }
-  if (previewBox){ scene.remove(previewBox); previewBox = null; }
+  if (placing){ scene.remove(placing.ghost); disposePreview(placing.ghost); placing = null; }
+  if (previewBox){ scene.remove(previewBox); disposePreview(previewBox); previewBox = null; }
   placeBar.style.display = 'none';
   document.body.classList.remove('placing');
 }
@@ -1399,7 +1446,7 @@ placeOk.addEventListener('click', function(){
   state.buildings.push(b);
   markRect(b.x, b.y, def.w, def.h, 'building');
   placeBuildingMesh(b);
-  cancelPlacing(); save();
+  cancelPlacing(); save(true); // placement: big event, write now
   agents.forEach(function(a){
     /* unit standing on the footprint: step out to the nearest free tile */
     if (a.tile.x >= b.x && a.tile.x < b.x + def.w &&
@@ -1737,7 +1784,7 @@ refreshHUD(); refreshObjectives(); refreshBuildCards(); drawMinimap();
 document.getElementById('currentMission').addEventListener('click', function(){
   document.getElementById('programBtn').click();
 });
-save(); // persist migrated envelope
+save(true); // persist migrated envelope
 if (state.minedIron === 0 && state.buildings.length === 0)
   setTimeout(function(){
     toast('📦 Empty stockpile — your miner is idle. Tap the ground to move him, tap an iron deposit to mine by hand');

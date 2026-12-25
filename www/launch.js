@@ -200,15 +200,21 @@ var clouds = [], smokePool = [];
                    (Math.random() - 0.5) * 90);
     c.scale.set(10 + Math.random() * 10, 3.5 + Math.random() * 3, 1);
     c.visible = false;
-    scene.add(c); clouds.push(c);
+    clouds.push(c); // v0.5.3: added to scene only during flight
   }
   for (var j = 0; j < 22; j++){
     var s = new THREE.Sprite(new THREE.SpriteMaterial({
       color:0xe8edf0, transparent:true, opacity:0.4, depthWrite:false }));
     s.visible = false; s.userData = { t:Math.random() };
-    scene.add(s); smokePool.push(s);
+    smokePool.push(s);
   }
 })();
+function setFlightSprites(on){
+  clouds.concat(smokePool).forEach(function(sp){
+    if (on){ if (!sp.parent) scene.add(sp); }
+    else { sp.visible = false; if (sp.parent) scene.remove(sp); }
+  });
+}
 var landingRing = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.7, 40),
   new THREE.MeshBasicMaterial({ color:0x2ecc71, side:THREE.DoubleSide, depthWrite:false }));
 landingRing.rotation.x = -Math.PI / 2; landingRing.position.y = 0.08;
@@ -292,6 +298,7 @@ function launchRocket(){
   boosterMesh.position.set(0, 0, 0); boosterMesh.rotation.set(0, 0, 0);
   setRocketLabel();
   if (rocketLabel) rocketLabel.visible = false;
+  setFlightSprites(true);
   clouds.forEach(function(c){
     c.visible = true;
     c.position.x = flight.padX + (Math.random() - 0.5) * 90;
@@ -304,6 +311,7 @@ function launchRocket(){
   document.getElementById('program').style.display = 'none';
   camDist = 38;
   toast('🚀 Launch sequence started');
+  save(true); // launch: big event, write now
   refreshAll();
 }
 function gravityAt(y){ return 9.81 * Math.pow(6371000 / (6371000 + y), 2); }
@@ -409,8 +417,7 @@ function showReport(){
   if (mlb) mlb.addEventListener('click', function(){
     reportEl.style.display = 'none';
     flight = null; held = {};
-    clouds.forEach(function(c){ c.visible = false; });
-    smokePool.forEach(function(s){ s.visible = false; });
+    setFlightSprites(false);
     landingRing.visible = false;
     if (window.Moon) window.Moon.startLanding();
   });
@@ -423,8 +430,7 @@ function endFlight(){
   reportEl.style.display = 'none';
   flight = null;
   held = {};
-  clouds.forEach(function(c){ c.visible = false; });
-  smokePool.forEach(function(s){ s.visible = false; });
+  setFlightSprites(false);
   landingRing.visible = false;
   boosterFlame.visible = false; shipFlame.visible = false;
   scene.background.set(0x87b7d9);

@@ -3,7 +3,17 @@
 Base-building game from Patrisius's guide (2026-12-23): mine, build, launch
 and land. No combat. HTML/CSS/JS + Three.js r128 (bundled, offline, $0).
 
-## Status: v0.5.2 — one human, one truck, one robot
+## Status: v0.5.3 — RAM quick wins
+
+v0.5.3 (his pick 2026-12-25, from the RAM audit): save no longer
+embeds building geometry (mesh stripped on save/export, old bloated
+saves migrated on load — ~1 MB save back to ~1-2 KB); label
+textures halved to 128x32; save() debounced to one write per 2 s
+(immediate on placement/launch/hide); flight cloud/smoke sprites
+only in the scene during flight; placement ghost disposed on
+cancel/place. No gameplay or visual changes.
+
+## v0.5.2 — one human, one truck, one robot
 
 v0.5.2 (his word 2026-12-23): mining units capped at one each —
 1 human miner, 1 truck, 1 robot miner. Existing saves with more
